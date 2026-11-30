@@ -331,6 +331,7 @@ function wallSide(t){const hw=11,hh=14;if(t.x<=hw+22.6)return{s:-1};if(t.x>=AW-h
 function col(t){const hw=11,hh=14,P=!t.ai;
  if(t.held||t.thrown){t.pf=t.y+hh;t.jy=0;t.cl=false;return}
  t.wjl=t.wjl>0?t.wjl-1:0;if(t.stam==null)t.stam=180;if(t.dj==null)t.dj=1;
+ if(P&&t.gr&&!t.act&&t.stun<=0&&t.bind<=0&&inp.x&&document.body.classList.contains('touch')){const w0=wallSide(t);if(w0.s&&inp.x*w0.s>0)t.jr=6}
  const can=!t.act&&t.stun<=0&&t.bind<=0,up0=P&&((keys.w|0)||(keys.arrowup|0)||inp.y<-.5);
  let cl=!!(P&&can&&t.ws&&!t.gr&&inp.x*t.ws>0);const up=up0||(P&&cl&&inp.y<=.6&&document.body.classList.contains('touch'));
  if(cl&&up&&t.wb&&t.y+hh<=t.wb.y+6){t.y=t.wb.y-hh;t.pf=t.y+hh;t.x+=t.ws*(hw+4);t.jy=0;t.vx=0;cl=false;t.ws=0;jfx(t,5)}
