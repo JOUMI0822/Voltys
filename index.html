@@ -1342,7 +1342,7 @@
 
 <script>
 // ===== VOLTIS VISUAL REMAKE PATCH : 적 리깅/모션 + 사슬 무기 + 이펙트 =====
-// 위치: 기존 마지막 </script> 뒤, </body> 앞. 기존 코드는 수정하지 않음.
+// 위치: 기존 마지막 스크립트 블록 뒤, 바디 종료 태그 앞. 기존 코드는 수정하지 않음.
 (()=>{
 'use strict';
 const O='#0e131a',rd=Math.round,cl=(v,a,b)=>Math.max(a,Math.min(b,v)),es=u=>u*u*(3-2*u),eo=u=>1-Math.pow(1-u,3),sg=v=>v<0?-1:1,lp=(a,b,u)=>a+(b-a)*u;
@@ -1613,4 +1613,5 @@ chainFx=function(){const p=G.teams[0];
  drawV()};
 })();
 </script>
+
 </body></html>
