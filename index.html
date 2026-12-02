@@ -499,7 +499,18 @@
      for(const f of G.fields){const px=S(f.x),py=T(f.y),r=f.r*Z*(.93+.07*Math.sin(TT*.2));cx.globalAlpha=.22;cx.fillStyle=f.col;cx.beginPath();cx.arc(px,py,r,0,6.283);cx.fill();cx.globalAlpha=.85;cx.strokeStyle=f.col;cx.lineWidth=1;cx.setLineDash([3,3]);cx.lineDashOffset=-TT*.3;cx.beginPath();cx.arc(px,py,r,0,6.283);cx.stroke();cx.setLineDash([]);cx.globalAlpha=1}
      for(const r of rings){const k=1-Math.pow(r.l/r.m,2);cx.globalAlpha=r.l/r.m;cx.strokeStyle=r.c;cx.lineWidth=2;cx.beginPath();cx.arc(S(r.x),T(r.y),r.mr*k*Z,0,6.283);cx.stroke()}cx.globalAlpha=1;
      for(const t of trails){cx.save();cx.translate(S(t.x),T(t.y)+7);cx.scale(t.fl,1);cx.globalAlpha=t.l/9*.45;cx.fillStyle=t.c;cx.fillRect(-4,-14,8,14);cx.fillRect(-3,-19,6,5);cx.fillRect(-8,-19,5,2);cx.restore()}cx.globalAlpha=1;
-     for(const c of PR)drawCrate(c);if(G.foes&&G.mode!=='pvp'){const pp=G.teams[0];if(!pp.dead)drawChar(pp,true);for(const ff of G.foes)if(!ff.dead)drawChar(ff,false)}else G.teams.forEach((t,i)=>{if(!t.dead)drawChar(t,i===0)});for(const d of G.dth)drawDeath(d);chainFx();
+     for(const c of PR)drawCrate(c);
+     if(G.foes&&G.mode!=='pvp'){
+       for(const ff of G.foes)if(!ff.dead)drawChar(ff,false);   // 적 먼저
+       for(const d of G.dth)if(!d.isP)drawDeath(d);              // 적 사망 연출
+       const pp=G.teams[0];if(!pp.dead)drawChar(pp,true);        // 플레이어를 마지막에
+       for(const d of G.dth)if(d.isP)drawDeath(d);               // 플레이어 사망 연출
+     }else{
+       // PVP / 단일 적: 상대(1번) → 플레이어(0번) 순서
+       [G.teams[1],G.teams[0]].forEach(t=>{if(t&&!t.dead)drawChar(t,t===G.teams[0])});
+       for(const d of G.dth)drawDeath(d);
+     }
+     chainFx();
      for(const f of G.fl)drawFlash(f);
      for(const q of G.pr){const px=S(q.x),py=T(q.y);for(let i=1;i<4;i++){cx.globalAlpha=.5/i;cx.fillStyle=q.col;cx.fillRect(Math.round(px-q.vx*Z*i*.8)-1,Math.round(py-q.vy*Z*i*.8)-1,3,3)}cx.globalAlpha=.4;cx.fillStyle=q.col;cx.fillRect(px-3,py-3,6,6);cx.globalAlpha=1;cx.fillRect(px-2,py-2,4,4);cx.fillStyle='#fff';cx.fillRect(px-1,py-1,2,2)}
      for(const q of parts){cx.globalAlpha=Math.min(1,q.l/10);cx.fillStyle=q.c;cx.fillRect(S(q.x),T(q.y)-Math.round(q.z*Z),q.s,q.s)}cx.globalAlpha=1;
