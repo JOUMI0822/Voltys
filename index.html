@@ -1605,8 +1605,8 @@ function chainDraw(t,px,py){const c=CS(t),A=COL[cur(t).pk],isP=G.teams[0]===t,ac
  else if(t.charge){const a=Math.atan2(t.charge.vy,t.charge.vx);tx=hx+Math.cos(a)*34;ty=hy+Math.sin(a)*34;hot=1}
  else if(ac&&(ac.sk.cs||ac.slot==='whip')){const s=swing(ac);tx=hx+Math.cos(s.ang)*s.len;ty=hy+Math.sin(s.ang)*s.len;
   if(s.ph===1){perp=-s.d*3*Math.sin(Math.PI*s.u);hot=1}else if(s.ph===3){sag=2;perp=-s.d*1.5}else{sag=s.ph===0?3*(1-s.u):2*s.u;perp=-s.d*1.5;hot=(s.ph===2&&s.u<.3)?1:0}}
- else if(isP&&atk.on){const wu=Math.min(1,(c.aimT||0)/24),a=c.spinA,R0=11+4*wu;
-  tx=hx+Math.cos(a)*R0;ty=hy-2+Math.sin(a)*R0*.85;perp=Math.sign(c.spinW)*Math.min(3,Math.abs(c.spinW)*30);sag=0;hot=(atk.drag||wu>.6)?1:0}
+ else if(isP&&atk.on){const wu=Math.min(1,(c.aimT||0)/24),a=c.spinA,dr=atk.drag?1:0,ba=atk.drag?atk.ang:(sgn<0?Math.PI:0),R0=11+4*wu+dr*3,ox0=hx+Math.cos(ba)*c.off,oy0=hy-2+Math.sin(ba)*c.off;
+  tx=ox0+Math.cos(a)*R0;ty=oy0+Math.sin(a)*R0*.85;perp=Math.sign(c.spinW)*Math.min(3,Math.abs(c.spinW)*30);sag=0;hot=(dr||wu>.6)?1:0}
  else{tx=hx-sgn+c.sway+Math.sin(TT*.08)*1.2;ty=hy+9+cl(-(t.jy||0),-6,6)*.5;sag=2}
  if(tick&&((ac&&(ac.sk.cs||ac.slot==='whip')&&swing(ac).ph===1)||(isP&&Math.abs(c.spinW)>.1)))c.tr.push({x:(tx+camR)/Z,y:(ty+camQ)/Z,a:1});
  const P=curve(hx,hy,tx,ty,perp,sag);rope(P,A,hot);weight(P,A,hot);
@@ -1667,6 +1667,14 @@ chainFx=function(){const p=G.teams[0];
 // 붙잡은 적이 큰 몸집이어도 겹치지 않게 위치 보정
 const _hu=holdUpd;holdUpd=function(){const fl0=PR.map(c=>c.fly||0);_hu();if(!G)return;
  PR.slice().forEach((c,i)=>{const b=fl0[i];if(b>0&&!c.held){const hitE=b>1&&c.fly===0,stop=b<=47&&Math.hypot(c.vx,c.vy)<8;if(hitE||stop)breakCrate(c)}});
+ // Multi-enemy wave: thrown foes outside G.teams still need their own throw update.
+ if(G.foes&&G.mode!=='pvp'){const teamSet=new Set(G.teams);for(const t of G.foes){if(teamSet.has(t)||t.dead)continue;const th=t.thrown;if(!th)continue;
+   if(t.act&&t.act.sk.shape.type.startsWith('dash')){t.thrown=null;if(t.flyAIEnabled){t.fly=true;t.mobState='flyAscend';t.mobTimer=24}continue}
+   const nx=t.x+th.vx;let ny=t.y+th.vy;if(ny+(t.chh||14)>GY)ny=GY-(t.chh||14);let hT=nx<=(t.chw||11)+22||nx>=AW-(t.chw||11)-22||ny<=(t.chh||14);
+   if(!hT)for(const b of BL)if(nx+11>b.x&&nx-11<b.x+b.w&&ny+14>b.y&&ny-14<b.y+b.h){hT=true;break}
+   if(hT){t.thrown=null;hit(th.own,t,40,[],0);t.stun=70;t.act=null;t.jy=0;t.vx=t.vy=0;t.frz=0;if(t.flyAIEnabled){t.fly=true;t.mobState='flyAscend';t.mobTimer=24}boom(t.x,t.y,'#b388ff');shake=8;hs=5;pop(t.x,t.y-30,'벽 충돌!','#ffd54f')}
+   else{t.x=nx;t.y=ny;if(G.f%2===0)parts.push({x:t.x,y:t.y,z:0,vx:0,vy:0,vz:0,l:10,m:10,c:'#b388ff',s:2,g:0});if((60-th.t>8&&ny+(t.chh||14)>=GY)||--th.t<=0){t.thrown=null;if(t.flyAIEnabled){t.fly=true;t.mobState='flyAscend';t.mobTimer=24}}}
+  }}
  for(const t of G.teams){const g=t.cg;if(g&&g.k==='enemy'&&g.pl<=0&&g.o&&!t.dead){const o=g.o,sd=Math.cos(t.face)<0?-1:1,nx=t.x+sd*(26+(o.hr||12)*1.1);if(!blk(nx,t.y-8)){o.x=nx;o.y=t.y-8-((o.chh||14)-14)*.6}}}};
 // 패링 중 이동 고정
 const _stp=step;step=function(){const p=G&&G.teams&&G.teams[0],lock=!!(p&&p.parry&&p.parry.manual&&p.parry.until>=G.f),x=lock?p.x:0;_stp();updDrops();if(lock&&G&&G.teams&&G.teams[0]===p&&p.parry&&p.parry.manual){p.x=x;p.vx=0}};
