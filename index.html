@@ -1739,4 +1739,207 @@ chainFx=function(){const p=G.teams[0];
 })();
 </script>
 
+
+<script>
+// ===== VOLTIS 통합 사슬 모션 안정화 패치 =====
+// 고정 노드 수 + 게임 틱 기준 물리 + 공격/포획 길이 통일 + 투척 후 비행 복귀 제어
+(()=>{
+'use strict';
+const CHAIN_N=14, CHAIN_PI=Math.PI*2;
+const crd=Math.round, clampC=(v,a,b)=>Math.max(a,Math.min(b,v));
+const easeC=u=>u*u*(3-2*u), outC=u=>1-Math.pow(1-u,3);
+const mixC=(a,b,u)=>a+(b-a)*u;
+
+// 모든 상태에서 동일한 14개 링크를 사용한다.
+// 회전할 때는 사슬의 목표 길이만 짧게, 공격/발사 때는 길게 바꿔
+// 노드 배열 재생성으로 생기던 튐과 길이 불일치를 없앤다.
+function chainPhysicsStable(c,hx,hy,tx,ty,totalLen,gravity=.18,drive=.24){
+ if(!c.n||c.n.length!==CHAIN_N+1){
+  const old=c.n,oldN=old&&old.length>1?old.length-1:0;
+  c.n=Array.from({length:CHAIN_N+1},(_,i)=>{
+   const u=i/CHAIN_N;
+   if(oldN){
+    const v=u*oldN,j=Math.min(oldN-1,Math.floor(v)),f=v-j,p=old[j],q=old[Math.min(oldN,j+1)];
+    return{x:mixC(p.x,q.x,f),y:mixC(p.y,q.y,f),px:mixC(p.px??p.x,q.px??q.x,f),py:mixC(p.py??p.y,q.py??q.y,f)};
+   }
+   return{x:mixC(hx,tx,u),y:mixC(hy,ty,u),px:mixC(hx,tx,u),py:mixC(hy,ty,u)};
+  });
+  c._rest=totalLen/CHAIN_N;c._simFrame=-1;
+ }
+ const frame=G?G.f:TT;
+ // 렌더 주사율이 높아도 물리는 게임 시뮬레이션 틱당 한 번만 진행한다.
+ if(c._simFrame===frame)return;
+ c._simFrame=frame;
+ const a=c.n,dx=hx-(c._rootX??hx),dy=hy-(c._rootY??hy);
+ if(Math.hypot(dx,dy)>70){
+  for(let i=0;i<=CHAIN_N;i++){const u=i/CHAIN_N,p=a[i];p.x=mixC(hx,tx,u);p.y=mixC(hy,ty,u);p.px=p.x;p.py=p.y}
+ }
+ c._rootX=hx;c._rootY=hy;
+ const rest=Math.max(.55,totalLen/CHAIN_N);
+ c._rest+=(rest-c._rest)*.28;
+ a[0].x=hx;a[0].y=hy;a[0].px=hx;a[0].py=hy;
+ for(let i=1;i<=CHAIN_N;i++){
+  const p=a[i],vx=(p.x-p.px)*.975,vy=(p.y-p.py)*.975;
+  p.px=p.x;p.py=p.y;p.x+=vx;p.y+=vy+gravity*(.7+i/CHAIN_N*.45);
+ }
+ const tip=a[CHAIN_N];
+ tip.x+=(tx-tip.x)*clampC(drive,.08,.8);
+ tip.y+=(ty-tip.y)*clampC(drive,.08,.8);
+ // 양방향 길이 제약: 늘어남뿐 아니라 링크가 한 점에 겹치는 압축도 방지한다.
+ for(let pass=0;pass<10;pass++){
+  a[0].x=hx;a[0].y=hy;
+  for(let i=0;i<CHAIN_N;i++){
+   const p=a[i],q=a[i+1],vx=q.x-p.x,vy=q.y-p.y,d=Math.hypot(vx,vy)||.001;
+   const err=(d-c._rest)/d;
+   if(i===0){q.x-=vx*err;q.y-=vy*err}
+   else{p.x+=vx*err*.5;p.y+=vy*err*.5;q.x-=vx*err*.5;q.y-=vy*err*.5}
+  }
+  a[0].x=hx;a[0].y=hy;
+ }
+ // 사슬이 바닥 아래로 파고들지 않게만 제한한다. 벽/발판 충돌로 사슬이 걸리는 현상은 피한다.
+ const floorY=(GY-1)*Z+camQ;
+ for(let i=1;i<=CHAIN_N;i++){
+  const p=a[i];
+  if(p.y>floorY){p.y=floorY;p.py=Math.min(p.py,p.y)}
+ }
+ a[0].x=hx;a[0].y=hy;
+}
+solvePhysicalChain=chainPhysicsStable;
+
+function chainAimStateStable(t,px,py){
+ const ac=t.act,isPlayer=G.teams[0]===t;
+ const moving=(t._mv||0)>.4||Math.abs(t.vx||0)>.55||Math.abs(t.vy||0)>.8;
+ const hx=px+Math.cos(t.face)*5,hy=py-4+Math.sin(t.face)*2;
+ let ang=t.face,len=25,gravity=.2,drive=.24,hot=0;
+ if(t.cg)return{hx,hy,ang,len:0,gravity,drive,hot,hidden:1};
+ if(t.lunge&&t.lunge.o){
+  const o=t.lunge.o;ang=Math.atan2(T(o.y-10)-py,S(o.x)-px);
+  len=Math.min(110,Math.max(35,Math.hypot(S(o.x)-px,T(o.y-10)-py)));
+  gravity=.08;drive=.42;hot=1;
+ }else if(t.charge){
+  ang=Math.atan2(t.charge.vy,t.charge.vx);len=48;gravity=.06;drive=.5;hot=1;
+ }else if(ac&&ac.sk&&ac.sk.shape){
+  const sk=ac.sk,sh=sk.shape,su=Math.max(1,sk.startup_frames||1),av=Math.max(1,sk.active_frames||1),rc=Math.max(1,sk.recovery_frames||1);
+  const tt=ac.t,reach=clampC((sh.radius||sh.length||sh.throw_range||90)*Z,28,112);
+  const phase=tt<su?0:tt<su+av?1:2;
+  const u=phase===0?tt/su:phase===1?(tt-su)/av:Math.min(1,(tt-su-av)/rc);
+  const sgn=Math.cos(ac.ang)<0?-1:1,arc=!!sh.arc_deg,spin=sh.type==='circle';
+  if(arc){
+   const half=sh.arc_deg*Math.PI/360,sw=(sk.sw||1)*sgn;
+   if(phase===0){ang=ac.ang-sw*half-sgn*.55*easeC(u);len=reach*(.32+.2*easeC(u))}
+   else if(phase===1){ang=ac.ang-sw*half-sgn*.55+(sw*2*half+sgn*.55)*outC(u);len=reach*(.72+.25*outC(Math.min(1,u*1.7)))}
+   else{ang=ac.ang+sw*half;len=reach*(.96-.58*easeC(u))}
+  }else if(spin){
+   if(phase===0){ang=ac.ang-sgn*.9*easeC(u);len=reach*(.34+.18*easeC(u))}
+   else if(phase===1){ang=ac.ang-sgn*.9+sgn*CHAIN_PI*1.15*outC(u);len=reach*(.7+.25*outC(Math.min(1,u*2)))}
+   else{ang=ac.ang+sgn*CHAIN_PI;len=reach*(.94-.56*easeC(u))}
+  }else{
+   // 사슬 기본 연속타/채찍: 선딜에는 모으고, 활성 프레임에 빠르게 뻗어 hitbox와 끝부분을 맞춘다.
+   ang=ac.ang;
+   if(phase===0)len=Math.max(9,reach*(.18+.2*easeC(u)));
+   else if(phase===1)len=reach*(.38+.58*outC(u));
+   else len=reach*(.96-.62*easeC(u));
+  }
+  hot=phase===1?1:0;gravity=hot?.07:.13;drive=hot?.48:.28;
+ }else if(isPlayer){
+  // 대기/이동 회전은 짧고 가볍게. 이동 중에는 조금 더 빠르고 넓게 회전한다.
+  const speed=moving?.235:.17;
+  ang=t.face+G.f*speed*(Math.cos(t.face)<0?-1:1);
+  len=moving?31:27;gravity=moving?.19:.22;drive=moving?.3:.25;
+ }else{
+  // 적은 대기 중 사슬을 빙빙 돌리지 않는다. 공격 중에만 위의 공격 모션을 사용한다.
+  ang=t.face;len=20;gravity=.2;drive=.2;
+ }
+ return{hx,hy,ang,len,gravity,drive,hot};
+}
+chainAimState=chainAimStateStable;
+
+chainDraw=function(t,px,py){
+ const c=chs(t),A=COL[cur(t).pk],isPlayer=G.teams[0]===t,frame=G.f;
+ const tick=c._trailFrame!==frame;
+ if(tick){c._trailFrame=frame;for(const q of c.tr)q.a-=.14;c.tr=c.tr.filter(q=>q.a>0)}
+ const s=chainAimState(t,px,py);
+ if(s.hidden){gnt(s.hx,s.hy,A);return}
+ const tx=s.hx+Math.cos(s.ang)*s.len,ty=s.hy+Math.sin(s.ang)*s.len;
+ solvePhysicalChain(c,s.hx+camR,s.hy+camQ,tx+camR,ty+camQ,s.len,s.gravity,s.drive);
+ const tip=c.n[CHAIN_N];
+ if(tick&&(s.hot||Math.hypot(t.vx||0,t.vy||0)>.8)){
+  c.tr.push({x:tip.x,y:tip.y,a:s.hot?1:.42});if(c.tr.length>7)c.tr.shift();
+ }
+ if(c.tr.length>1){
+  cx.save();cx.lineCap='round';
+  for(let i=1;i<c.tr.length;i++){
+   const p=c.tr[i-1],q=c.tr[i];cx.globalAlpha=Math.min(p.a,q.a)*.3;
+   cx.strokeStyle=A;cx.lineWidth=1.5;cx.beginPath();
+   cx.moveTo(p.x-camR,p.y-camQ);cx.quadraticCurveTo((p.x+q.x)*.5-camR,(p.y+q.y)*.5-camQ,q.x-camR,q.y-camQ);cx.stroke();
+  }
+  cx.restore();
+ }
+ fineRope(c,A,s.hot);
+ cx.fillStyle='#151b27';cx.beginPath();cx.arc(tip.x-camR,tip.y-camQ,2,0,CHAIN_PI);cx.fill();
+ cx.fillStyle=s.hot?A:'#d9e0e9';cx.fillRect(crd(tip.x-camR),crd(tip.y-camQ),2,2);
+ gnt(s.hx,s.hy,A);
+};
+
+// 포획 중에도 일반 사슬과 같은 가는 링크 렌더러/물리 길이 제약을 사용한다.
+holdRope=function(t){
+ const g=t.cg,o=g&&g.o;if(!o)return;
+ const c=chs(t),sgn=Math.cos(t.face)<0?-1:1;
+ const hx=S(t.x)+sgn*5,hy=T(t.y)-5,tx=S(o.x),ty=T(o.y),A=COL[cur(t).pk];
+ const d=Math.hypot(tx-hx,ty-hy),pull=g.pl>0;
+ const len=Math.max(8,d+(pull?1.5:2));
+ solvePhysicalChain(c,hx+camR,hy+camQ,tx+camR,ty+camQ,len,pull?.025:.1,pull?.5:.32);
+ fineRope(c,A,pull?1:0);
+ const ms=o.mobScale||1,rr=ms*(g.k==='enemy'?8:7);
+ for(let j=0;j<2;j++)wrapRing(tx,ty+(j?3:-3)*ms,rr,rr*.34,G.f*.08*(j?-1:1));
+ gnt(hx,hy,A);
+ bar(S(t.x)-8,T(t.y)-28,16,2,g.tm,180,'#b388ff');
+};
+
+// 패링 자세는 기존 웅크린 플레이어 포즈를 유지하면서, 사슬만 짧고 빠르게 회전한다.
+guardChain=function(t,px,py){
+ const P=t.parry,age=Math.max(0,G.f-P.start),ang=P.ang!==undefined?P.ang:t.face;
+ const A=COL[cur(t).pk],c=chs(t),hx=px+Math.cos(ang)*4,hy=py-4;
+ const spin=ang+G.f*(Math.cos(ang)<0?-.27:.27),len=age<8?24:21;
+ const tx=hx+Math.cos(spin)*len,ty=hy+Math.sin(spin)*len;
+ solvePhysicalChain(c,hx+camR,hy+camQ,tx+camR,ty+camQ,len,.06,.52);
+ fineRope(c,A,1);
+ const tip=c.n[CHAIN_N],gx=(hx+tip.x-camR)*.5,gy=(hy+tip.y-camQ)*.5;
+ softArc(gx,gy,spin-1.2,spin+1.2,age<8?11:9,'#ffd54f',age<8?.9:.5,age<8?2:1.3);
+ cx.fillStyle='#ffd54f';cx.fillRect(crd(tip.x-camR)-1,crd(tip.y-camQ)-1,3,3);
+ cx.fillStyle='#fff';cx.fillRect(crd(tip.x-camR),crd(tip.y-camQ),1,1);
+ if(age<5){cx.globalAlpha=1-age/5;cx.strokeStyle='#ffe08a';cx.lineWidth=1;cx.beginPath();cx.ellipse(gx,gy,9+age*2,(9+age*2)*.78,0,0,CHAIN_PI);cx.stroke();cx.globalAlpha=1}
+ gnt(hx,hy,A);
+};
+
+// 비행형 적을 사슬로 던졌을 때, 벽/바닥에 닿기 전 자동 호버링이 되살아나지 않게 한다.
+// 착지 후 잠시 지상 전투를 유지한 뒤, AI가 의도적으로 비행 상태를 다시 시작할 수 있다.
+const _throwBeforeChainStable=throwIt;
+throwIt=function(t,ang){
+ const g=t&&t.cg,o=g&&g.o,wasFly=!!(g&&g.k==='enemy'&&o&&o.flyAIEnabled);
+ _throwBeforeChainStable(t,ang);
+ if(wasFly&&o&&o.thrown){
+  o._chainNoFlyTimer=150;o.fly=false;o.flyLanded=true;o.mobState='stun';o.mobTimer=0;
+ }
+};
+const _holdUpdBeforeChainStable=holdUpd;
+holdUpd=function(){
+ _holdUpdBeforeChainStable();
+ const list=[...(G&&G.teams||[]),...(G&&G.foes||[])];
+ for(const t of list){
+  if(!t||!t._chainNoFlyTimer)continue;
+  if(t.thrown){t.fly=false;t.flyLanded=true;continue}
+  if(t.stun>0){t.fly=false;t.flyLanded=true;continue}
+  if(!t.gr){t.fly=false;t.flyLanded=true;continue}
+  t.fly=false;t.flyLanded=true;
+  t._chainNoFlyTimer--;
+  if(t._chainNoFlyTimer<=0&&t.flyAIEnabled&&t.kind==='drone'){
+   t._chainNoFlyTimer=0;t.flyLanded=false;t.fly=true;t.mobState='flyAscend';t.mobTimer=24;
+  }
+  // 랩터는 지상 전투 상태를 유지한다. 기존 저체력 지상 광폭화와 충돌하지 않는다.
+ }
+};
+})();
+</script>
+
 </body></html>
