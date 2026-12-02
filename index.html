@@ -1665,9 +1665,48 @@ chainFx=function(){const p=G.teams[0];
   cx.globalAlpha=.35;cx.fillStyle=q.col;cx.beginPath();cx.arc(px,py,wd+2,0,TAU);cx.fill();cx.globalAlpha=.6;pline(tx,ty,px,py,q.col,wd);cx.globalAlpha=1;pline(px-q.vx*Z,py-q.vy*Z,px,py,'#fff',1)}
  drawDrops();drawV()};
 // 붙잡은 적이 큰 몸집이어도 겹치지 않게 위치 보정
-const _hu=holdUpd;holdUpd=function(){const fl0=PR.map(c=>c.fly||0);_hu();if(!G)return;
- PR.slice().forEach((c,i)=>{const b=fl0[i];if(b>0&&!c.held){const hitE=b>1&&c.fly===0,stop=b<=47&&Math.hypot(c.vx,c.vy)<8;if(hitE||stop)breakCrate(c)}});
+// 던진 상자의 지형 충돌 및 적중 대미지
+const _hu=holdUpd;holdUpd=function(){
+ const pre=PR.map(c=>({c,fly:c.fly||0,vx:c.vx,vy:c.vy,sp:Math.hypot(c.vx,c.vy)}));
+ _hu();if(!G)return;
+ for(const b of pre){const c=b.c;if(!PR.includes(c)||c.held||b.fly<=0)continue;
+  const sp1=Math.hypot(c.vx,c.vy);
+  // holdUpd 내부에서 적을 맞히면 fly가 0이 된다.
+  const hitEnemy=(c.fly===0&&b.fly>1);
+  const crash=b.sp>9&&sp1<b.sp*.45;
+  if(hitEnemy)c.hp=0;
+  else if(crash){const dmg=b.sp>=18?2:1;c.hp=(c.hp==null?3:c.hp)-dmg;c.fly=0;
+   spk(c.x,c.y,0,'#d9a066',6,2);
+   vfx({t:'star',x:c.x,y:c.y,a0:0,r:14,n:7,life:8,c:'#d9a066'});
+  }
+  if(c.hp!=null&&c.hp<=0)breakCrate(c);
+ }
  for(const t of G.teams){const g=t.cg;if(g&&g.k==='enemy'&&g.pl<=0&&g.o&&!t.dead){const o=g.o,sd=Math.cos(t.face)<0?-1:1,nx=t.x+sd*(26+(o.hr||12)*1.1);if(!blk(nx,t.y-8)){o.x=nx;o.y=t.y-8-((o.chh||14)-14)*.6}}}};
+// 던진 상자끼리 충돌할 때도 양쪽 내구도 감소 (접촉 중 프레임당 1회)
+const _ph=phys;phys=function(){
+ const pre=PR.map(c=>({c,fly:c.fly||0,vx:c.vx,vy:c.vy,sp:Math.hypot(c.vx,c.vy)}));
+ _ph();
+ for(const a of pre){const c=a.c;if(a.fly<=0||c.held||!PR.includes(c))continue;
+  const nowSp=Math.hypot(c.vx,c.vy);
+  const touchingCrate=PR.some(o=>o!==c&&!o.held&&Math.abs(c.x-o.x)<c.hw+o.hw+3&&Math.abs(c.y-o.y)<c.hh+o.hh+3);
+  // 지형 충돌은 phys 전후 속도 급감으로 판정한다. 상자끼리의 충돌은 아래에서 별도 처리.
+  if(a.sp>9&&nowSp<a.sp*.45&&!touchingCrate){const dmg=a.sp>=18?2:1;c.hp=(c.hp==null?3:c.hp)-dmg;c.fly=0;spk(c.x,c.y,0,'#d9a066',6,2);vfx({t:'star',x:c.x,y:c.y,a0:0,r:14,n:7,life:8,c:'#d9a066'});if(c.hp<=0)breakCrate(c);continue}
+  if(a.sp<=10)continue;
+  for(const o of PR){if(o===c||o.held)continue;
+   const overlap=Math.abs(c.x-o.x)<c.hw+o.hw+2&&Math.abs(c.y-o.y)<c.hh+o.hh+2;
+   if(!overlap)continue;
+   const key=o.id0!=null?'crate:'+o.id0:'crate:'+PR.indexOf(o);
+   c._crateTouch=c._crateTouch||{};o._crateTouch=o._crateTouch||{};
+   if(c._crateTouch[key])continue;
+   c._crateTouch[key]=1;o._crateTouch['crate:'+((c.id0!=null)?c.id0:PR.indexOf(c))]=1;
+   c.hp=(c.hp==null?3:c.hp)-1;o.hp=(o.hp==null?3:o.hp)-1;
+   spk((c.x+o.x)/2,(c.y+o.y)/2,0,'#d9a066',5,2);
+   if(c.hp<=0)breakCrate(c);if(o.hp<=0)breakCrate(o);
+  }
+ }
+ // 접촉이 끝난 쌍은 다음 충돌에서 다시 피해를 받을 수 있도록 해제
+ for(const c of PR)if(c._crateTouch){for(const key of Object.keys(c._crateTouch)){const id=Number(key.slice(6));const o=PR.find(q=>q.id0===id)||PR[id];if(!o||Math.abs(c.x-o.x)>=c.hw+o.hw+3||Math.abs(c.y-o.y)>=c.hh+o.hh+3)delete c._crateTouch[key]}}
+};
 // 패링 중 이동 고정
 const _stp=step;step=function(){const p=G&&G.teams&&G.teams[0],lock=!!(p&&p.parry&&p.parry.manual&&p.parry.until>=G.f),x=lock?p.x:0;_stp();updDrops();if(lock&&G&&G.teams&&G.teams[0]===p&&p.parry&&p.parry.manual){p.x=x;p.vx=0}};
 
