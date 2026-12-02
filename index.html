@@ -1590,7 +1590,7 @@ function wrapRing(x,y,rx,ry,rot){const N=12,p=[];for(let i=0;i<=N;i++){const q=r
  for(let i=1;i<=N;i++)pline(p[i-1][0],p[i-1][1],p[i][0],p[i][1],i%2?'#8d97ac':'#f1f4fb',1)}
 // 공격 중 팁 목표 (판정 범위와 동일). ph 0=예비 1=타격 2=회수
 function swing(ac){const sk=ac.sk,sh=sk.shape,su=sk.startup_frames,av=sk.active_frames,rcv=sk.recovery_frames,tt=ac.t,sweepStart=su-Math.min(4,su*.4),sweepEnd=su+av+2,holdEnd=su+av+rcv*.25,end=su+av+rcv,sgn=Math.cos(ac.ang)<0?-1:1,reach=(sh.radius||sh.length||100)*Z*.97;
- let ph,u;if(tt<sweepStart){ph=0;u=cl(tt/Math.max(1,sweepStart),0,1)}else if(tt<sweepEnd){ph=1;u=cl((tt-sweepStart)/Math.max(1,sweepEnd-sweepStart),0,1)}else if(tt<holdEnd){ph=3;u=1}else{ph=2;u=cl((tt-holdEnd)/Math.max(1,end-holdEnd),0,1)}
+ let ph,u;if(tt<sweepStart){ph=0;u=cl(tt/Math.max(1,sweepStart),0,1)}else if(tt<sweepEnd){ph=1;u=cl((tt-sweepStart)/Math.max(1,sweepEnd-sweepStart),0,1)}else if(tt<holdEnd){ph=3;u=cl((tt-sweepEnd)/Math.max(1,holdEnd-sweepEnd),0,1)}else{ph=2;u=cl((tt-holdEnd)/Math.max(1,end-holdEnd),0,1)}
  let ang=ac.ang,len=reach,d=sgn;
  if(sh.arc_deg){const half=sh.arc_deg*Math.PI/360;d=(sk.sw||1)*sgn;const a0=ac.ang-d*half,a1=ac.ang+d*half;
   if(ph===0){ang=a0-d*.5*es(u);len=reach*(.25+.2*es(u))}else if(ph===1){ang=lp(a0-d*.5,a1,eo(u));len=reach*(.5+.5*eo(Math.min(1,u*2.2)))}else if(ph===3){ang=a1;len=reach}else{ang=a1+d*.15*es(u);len=lp(reach,9,es(u))}}
@@ -1598,22 +1598,19 @@ function swing(ac){const sk=ac.sk,sh=sk.shape,su=sk.startup_frames,av=sk.active_
  else{d=0;if(ph===0)len=lp(9,reach*.2,es(u));else if(ph===1)len=lp(reach*.2,reach,eo(u));else if(ph===3)len=reach;else len=lp(reach,9,es(u))}
  return{ang,len,ph,u,d}}
 function chainDraw(t,px,py){const c=CS(t),A=COL[cur(t).pk],isP=G.teams[0]===t,ac=t.act,sgn=Math.cos(t.face)<0?-1:1,hx=px+sgn*5,hy=py-4,tick=c.tk!==TT;c.tk=TT;
- if(tick){const aiming=isP&&atk.on&&!t.act;c.aimT=aiming?(c.aimT||0)+1:0;if(aiming&&!c.wasAim)c.dir=sgn;c.wasAim=aiming;
-  const wu=Math.min(1,(c.aimT||0)/24),target=aiming?(0.07+0.09*wu)*c.dir:0;c.spinW+=(target-c.spinW)*.12;c.spinA+=c.spinW;
-  const offT=(aiming&&atk.drag)?12+8*wu:0;c.off+=(offT-c.off)*.25;
-  const dx=t.x-c.lx;c.lx=t.x;c.sway+=((Math.abs(dx)>.2?-sg(dx)*3:0)-c.sway)*.2;for(const q of c.tr)q.a-=.15;c.tr=c.tr.filter(q=>q.a>0)}
+ if(tick){const aiming=isP&&atk.on&&!t.act;if(aiming&&!c.wasAim)c.dir=sgn;c.wasAim=aiming;c.aimT=aiming?(c.aimT||0)+1:0;const wu=Math.min(1,(c.aimT||0)/24),target=aiming?(0.07+0.09*wu)*(atk.drag?1.5:1)*c.dir:0;c.spinW+=(target-c.spinW)*.12;c.spinA+=c.spinW;const offT=(aiming&&atk.drag)?12+8*wu:0;c.off+=(offT-c.off)*.25;const dx=t.x-c.lx;c.lx=t.x;c.sway+=((Math.abs(dx)>.2?-sg(dx)*3:0)-c.sway)*.2;for(const q of c.tr)q.a-=.15;c.tr=c.tr.filter(q=>q.a>0)}
  if(t.cg||t.pfl>0){gnt(hx,hy,A);return}
- let tx,ty,perp=0,sag=0,hot=0,sw=null;
+ let tx,ty,perp=0,sag=0,hot=0;
  if(t.lunge&&t.lunge.o){const o=t.lunge.o;tx=S(o.x);ty=T(o.y-10);hot=1}
  else if(t.charge){const a=Math.atan2(t.charge.vy,t.charge.vx);tx=hx+Math.cos(a)*34;ty=hy+Math.sin(a)*34;hot=1}
- else if(ac&&(ac.sk.cs||ac.slot==='whip')){sw=swing(ac);tx=hx+Math.cos(sw.ang)*sw.len;ty=hy+Math.sin(sw.ang)*sw.len;
-  if(sw.ph===1){perp=-sw.d*3*Math.sin(Math.PI*sw.u);hot=1}else if(sw.ph===3){sag=2.5;perp=-sw.d*1.2}else{sag=sw.ph===0?3*(1-sw.u):2*sw.u;perp=-sw.d*1.5;hot=(sw.ph===2&&sw.u<.3)?1:0}}
+ else if(ac&&(ac.sk.cs||ac.slot==='whip')){const s=swing(ac);tx=hx+Math.cos(s.ang)*s.len;ty=hy+Math.sin(s.ang)*s.len;
+  if(s.ph===1){perp=-s.d*3*Math.sin(Math.PI*s.u);hot=1}else if(s.ph===3){sag=2;perp=-s.d*1.5}else{sag=s.ph===0?3*(1-s.u):2*s.u;perp=-s.d*1.5;hot=(s.ph===2&&s.u<.3)?1:0}}
  else if(isP&&atk.on){const wu=Math.min(1,(c.aimT||0)/24),a=c.spinA,dr=atk.drag?1:0,ba=atk.drag?atk.ang:(sgn<0?Math.PI:0),R0=11+4*wu+dr*3,ox0=hx+Math.cos(ba)*c.off,oy0=hy-2+Math.sin(ba)*c.off;
   tx=ox0+Math.cos(a)*R0;ty=oy0+Math.sin(a)*R0*.85;perp=-Math.sign(c.spinW)*Math.min(3,Math.abs(c.spinW)*30);sag=0;hot=(dr||wu>.6)?1:0}
  else{tx=hx-sgn+c.sway+Math.sin(TT*.08)*1.2;ty=hy+9+cl(-(t.jy||0),-6,6)*.5;sag=2}
- if(tick&&isP&&((sw&&sw.ph===1)||Math.abs(c.spinW)>.1)){c.tr.push({x:(tx+camR)/Z,y:(ty+camQ)/Z,a:1});if(c.tr.length>16)c.tr.shift()}
- for(let i=1;i<c.tr.length;i++){const q0=c.tr[i-1],q1=c.tr[i];cx.globalAlpha=Math.min(q0.a,q1.a)*.55;pline(S(q0.x),T(q0.y),S(q1.x),T(q1.y),A,2)}cx.globalAlpha=1;
- const P=curve(hx,hy,tx,ty,perp,sag);rope(P,A,hot);weight(P,A,hot);gnt(hx,hy,A)}
+ if(tick&&((ac&&(ac.sk.cs||ac.slot==='whip')&&swing(ac).ph===1)||(isP&&Math.abs(c.spinW)>.1)))c.tr.push({x:(tx+camR)/Z,y:(ty+camQ)/Z,a:1});
+ const P=curve(hx,hy,tx,ty,perp,sag);rope(P,A,hot);weight(P,A,hot);
+ for(let i=1;i<c.tr.length;i++){const p0=c.tr[i-1],p1=c.tr[i];cx.globalAlpha=cl(Math.min(p0.a,p1.a),0,1);pline(S(p0.x),T(p0.y),S(p1.x),T(p1.y),A,2)}cx.globalAlpha=1;gnt(hx,hy,A)}
 const _dw=drawWeapon;drawWeapon=function(t,px,py){if(cur(t).wk!=='chain')return _dw(t,px,py);if(t.parry&&t.parry.manual)return;chainDraw(t,px,py)};
 // 붙잡기: 끌려올 땐 팽팽, 붙잡은 뒤엔 처짐 + 발버둥 칠수록 떨림
 function holdRope(t){const g=t.cg,o=g&&g.o;if(!o)return;const sgn=Math.cos(t.face)<0?-1:1,A=COL[cur(t).pk],hx=S(t.x)+sgn*5,hy=T(t.y)-4,pull=g.pl>0,rr=Math.max(6,(o.hr||o.hw||12)*Z*.9),tx=S(o.x),ty=T(o.y),dx=tx-hx,dy=ty-hy,d=Math.hypot(dx,dy)||1,ax=tx-dx/d*rr*.7,ay=ty-dy/d*rr*.7,pan=pull?0:cl(1-g.tm/180,0,1),jit=pull?0:Math.sin(TT*(.9+pan*.8))*(.6+pan*2.2);
@@ -1624,9 +1621,7 @@ flickChain=function(t,px,py){const A=COL[cur(t).pk],u=1-t.pfl/10,a=t.pft,hx=px+(
  rope(P,A,1);weight(P,A,1);if(t.pfl===10)t._pfk=0;if(u>=.45&&!t._pfk){t._pfk=1;vfx({t:'star',x:(tx+camR)/Z,y:(ty+camQ)/Z,a0:a,r:22,n:10,life:10,c:'#fff'})}gnt(hx,hy,A)};
 // 패링 자세: 앞에서 사슬을 원형으로 돌려 방패처럼
 guardChain=function(t,px,py){const P=t.parry,age=Math.max(0,G.f-P.start),pf=age<=8,ang=P.ang!==undefined?P.ang:t.face,A=COL[cur(t).pk],ca=Math.cos(ang),sa=Math.sin(ang),hx=px+(ca<0?-1:1)*4,hy=py-4,gx=px+ca*12,gy=py-3+sa*9,r=pf?10:8;
- if(P._chainInitStart!==P.start||P.rotA===undefined){P._chainInitStart=P.start;P.dir=ca<0?-1:1;P.rotA=0;P.lastTT=TT-1}
- if(P.lastTT!==TT){P.rotA+=(age<=8?.34:.22)*P.dir;P.lastTT=TT}
- const rot=P.rotA,tx=gx+Math.cos(rot)*r,ty=gy+Math.sin(rot)*r*.85,col=pf?'#fff':'#ffd54f';
+ if((P.start===G.f&&P._rotStart!==P.start)||P.rotA===undefined){P.dir=ca<0?-1:1;P.rotA=0;P.lastTT=-1;P._rotStart=P.start}if(P.lastTT!==TT){P.rotA+=(age<=8?.34:.22)*P.dir;P.lastTT=TT}const rot=P.rotA,tx=gx+Math.cos(rot)*r,ty=gy+Math.sin(rot)*r*.85,col=pf?'#fff':'#ffd54f';
  cx.globalAlpha=pf?.26:.13;cx.fillStyle=pf?'#fff':'#9bb0ff';cx.beginPath();cx.ellipse(gx,gy,r,r*.85,0,0,TAU);cx.fill();cx.globalAlpha=1;
  const R1=curve(hx,hy,tx,ty,0,1);rope(R1,col,1);wrapRing(gx,gy,r,r*.85,rot);wrapRing(gx,gy,r*.6,r*.5,-P.rotA*1.3);
  for(let j=0;j<5;j++){const q=P.rotA*1.8-j*.32;cx.globalAlpha=1-j*.18;cx.fillStyle=j?A:'#fff';cx.fillRect(rd(gx+Math.cos(q)*r)-1,rd(gy+Math.sin(q)*r*.85)-1,j>2?2:3,j>2?2:3)}cx.globalAlpha=1;
