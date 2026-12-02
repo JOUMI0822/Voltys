@@ -876,7 +876,7 @@
       if(!en.dead&&Math.abs(en.x-o.x)<46&&Math.abs(en.y-o.y)<44){hit(t,en,35,[{type:'knockback',force:80}],Math.atan2(en.y-o.y,en.x-o.x));en.stun=Math.max(en.stun,20)}}}
     function throwIt(t,ang){const g=t.cg,o=g.o;
      if(g.k==='terrain'){const dx=o.x-t.x,dy=o.y-t.y,d=Math.hypot(dx,dy)||1;release(t);t.vx=dx/d*24;t.vy=dy/d*24;t.jy=0;t.gr=false;t.dj=1;t.sq=1.25;ring(o.x,o.y,28,'#b388ff');pop(t.x,t.y-26,'체인 스윙!','#b388ff');return}
-     release(t);const speed=g.k==='obj'?29:27,vx=Math.cos(ang)*speed,vy=Math.sin(ang)*speed;
+     release(t);const speed=g.k==='obj'?25:19,vx=Math.cos(ang)*speed,vy=Math.sin(ang)*speed;
      if(g.k==='enemy'){o.thrown={vx,vy,t:60,own:t};o.stun=0;o.sti=0;if(o.flyAIEnabled){o.mobState='stun';o.mobTimer=0;o.mobWarn=0}pop(o.x,o.y-30,'투척!','#b388ff')}else{o.vx=vx;o.vy=vy;o.fly=55;o.own=t;o.gr=false}}
     function blk(x,y){if(x<36||x>AW-36)return true;for(const b of BL)if(x+13>b.x&&x-13<b.x+b.w&&y+14>b.y&&y-14<b.y+b.h)return true;return false}
     function holdUpd(){for(const t of G.teams){if(t.chd>0)t.chd--;
@@ -903,7 +903,7 @@
      else if(!t.act&&t.stun<=0&&tok(3)){t.face=ang;tryUse(t,atk.drag?'whip':'basic')}
      atk.drag=0}
     const aSt=(id,x,y)=>{if(atk.on||!G||G.over||G.paused||G.cine||G.teams[0].dead)return;atk.on=1;atk.id=id;atk.sx=x;atk.sy=y;atk.dx=atk.dy=0;atk.drag=0};
-    const aMv=(id,x,y)=>{if(!atk.on||atk.id!==id)return;atk.dx=x-atk.sx;atk.dy=y-atk.sy;atk.drag=Math.hypot(atk.dx,atk.dy)>=18;if(atk.drag){atk.ang=Math.atan2(atk.dy,atk.dx);const p=G&&G.teams&&G.teams[0];if(p&&cur(p).wk==='chain'){p.face=atk.ang;p.fd=Math.cos(atk.ang)<0?-1:1}}};
+    const aMv=(id,x,y)=>{if(!atk.on||atk.id!==id)return;atk.dx=x-atk.sx;atk.dy=y-atk.sy;atk.drag=Math.hypot(atk.dx,atk.dy)>=26;if(atk.drag)atk.ang=Math.atan2(atk.dy,atk.dx)};
     const aUp=id=>{if(atk.id===id)aEnd()};
     function chainFx(){const p=G.teams[0];
      for(const t of G.teams)if(t.cg&&!t.dead){const o=t.cg.o,x0=S(t.x),y0=T(t.y),x1=S(o.x),y1=T(o.y);const dn=Math.max(6,Math.round(Math.hypot(x1-x0,y1-y0)/3));for(let i=0;i<=dn;i++){cx.fillStyle=i%2?'#9aa3b5':'#dfe6f2';cx.fillRect(Math.round(x0+(x1-x0)*i/dn),Math.round(y0+(y1-y0)*i/dn+(t.cg.pl>0?Math.sin(i/dn*Math.PI)*3:0)),2,2)}bar(x0-8,y0-28,16,2,t.cg.tm,180,'#b388ff')}
@@ -1209,7 +1209,7 @@
     const oldMkEnemy=mkEnemy;
     mkEnemy=function(w,mode){const t=oldMkEnemy(w,mode),q=tune[t.kind];if(q){const ratio=q.scale/(t.mobScale||1);t.mobScale=q.scale;t.hr=Math.max(6,(t.hr||R)*ratio);t.chw=Math.max(6,(t.chw||R)*ratio);t.chh=Math.max(6,(t.chh||R)*ratio);t.mass=q.mass;t._rig=null;t._rigHit=0;}return t};
     const oldHitMass=hit;hit=function(a,en,dmg,fx,ang){if(en&&en.mass&&fx&&fx.length)fx=fx.map(e=>e.type==='knockback'?Object.assign({},e,{force:e.force/en.mass}):e);return oldHitMass(a,en,dmg,fx,ang)};
-    const oldUpdMass=upd;upd=function(t,en){oldUpdMass(t,en);if(t&&t.mass>1.5){const drag=Math.min(.96,.84+(t.mass-1.5)*.018);t.vx*=drag;t.vy*=drag}};
+    // 질량은 넉백 힘에만 반영하고, 공중 이동 속도에 추가 감쇠를 걸지 않는다.
 
     // ===== RIGGING SHARED TOOLS =====
     function rig(t){return t._rig||(t._rig={});}
@@ -1353,8 +1353,8 @@ const _mk=mkChar;mkChar=function(pk,wk){const c=_mk(pk,wk);if(wk==='chain'&&c.sl
 
 // ---------- 1. 공용 그리기 도구 ----------
 const Rc=(x,y,w,h,c)=>{cx.fillStyle=c;cx.fillRect(rd(x),rd(y),w,h)};
-function Lm(x1,y1,x2,y2,w,c,wh){x1=rd(x1);y1=rd(y1);x2=rd(x2);y2=rd(y2);pline(x1-1,y1-1,x2-1,y2-1,O,w+2);pline(x1,y1,x2,y2,wh?'#fff':c,w)}
-function Pl(x,y,w,h,c,wh){x=rd(x);y=rd(y);cx.fillStyle=O;cx.fillRect(x-1,y-1,w+2,h+2);cx.fillStyle=wh?'#fff':c;cx.fillRect(x,y,w,h)}
+function Lm(x1,y1,x2,y2,w,c,wh){x1=rd(x1);y1=rd(y1);x2=rd(x2);y2=rd(y2);pline(x1-1,y1-1,x2-1,y2-1,O,w+1);pline(x1,y1,x2,y2,wh?'#fff':c,Math.max(1,w-0.5))}
+function Pl(x,y,w,h,c,wh){x=rd(x);y=rd(y);cx.fillStyle=O;cx.fillRect(x-1,y-1,w+1,h+1);cx.fillStyle=wh?'#fff':c;cx.fillRect(x,y,w,h)}
 function Jt(x,y,c,wh){x=rd(x);y=rd(y);cx.fillStyle=O;cx.fillRect(x-1,y-1,3,3);cx.fillStyle=wh?'#fff':c;cx.fillRect(x,y,1,1)}
 function Gl(x,y,c,a,wh){x=rd(x);y=rd(y);cx.globalAlpha=wh?1:a*.45;cx.fillStyle=wh?'#fff':c;cx.fillRect(x-3,y-3,7,7);cx.globalAlpha=wh?1:Math.min(1,a+.2);cx.fillRect(x-1,y-1,3,3);cx.globalAlpha=1}
 function ik2(x1,y1,x2,y2,l1,l2,s){const dx=x2-x1,dy=y2-y1;let d=Math.hypot(dx,dy)||.01;d=Math.min(l1+l2-.01,Math.max(Math.abs(l1-l2)+.01,d));const a=Math.acos(cl((l1*l1+d*d-l2*l2)/(2*l1*d),-1,1)),q=Math.atan2(dy,dx)+a*s;return[x1+Math.cos(q)*l1,y1+Math.sin(q)*l1]}
@@ -1563,7 +1563,7 @@ function atkChain(t,c,ac,hx,hy,A,tick){const sk=ac.sk,sh=sk.shape,su=sk.startup_
    else{ang=ac.ang+d*half+d*.25*es(u);len=reach*(.97-.65*es(u))}
   }else{
    if(ph===0){ang=ac.ang-sgn*1.1*es(u);len=reach*(.3+.2*es(u))}
-   else if(ph===1){ang=ac.ang-sgn*1.1+sgn*10.8*eo(u);len=reach*(.5+.42*eo(Math.min(1,u*2.5)));lag=sgn*(1.1*Math.sin(Math.PI*u)+.15);taut=1;hot=1}
+   else if(ph===1){ang=ac.ang-sgn*1.1+sgn*7.383*eo(u);len=reach*(.5+.42*eo(Math.min(1,u*2.5)));lag=sgn*(1.1*Math.sin(Math.PI*u)+.15);taut=1;hot=1}
    else{ang=ac.ang+sgn*6.283;len=reach*(.92-.6*es(u))}
   }
   const tx=hx+Math.cos(ang)*len,ty=hy+Math.sin(ang)*len;
@@ -1578,8 +1578,8 @@ function chainDraw(t,px,py){const c=chs(t),A=COL[cur(t).pk],sgn=Math.cos(t.face)
  if(t.lunge&&t.lunge.o){const o=t.lunge.o;hy=py-5;lay(c,hx+wx,hy+wy,S(o.x)+wx,T(o.y-10)+wy,1.5,1.5,TT*.9);hot=1}
  else if(t.charge){const a=Math.atan2(t.charge.vy,t.charge.vx);hy=py-5;lay(c,hx+wx,hy+wy,hx+wx+Math.cos(a)*34,hy+wy+Math.sin(a)*34,0,2,TT*1.1);hot=1}
  else if(atkOn){hy=py-5;hot=atkChain(t,c,ac,hx,hy,A,tick)}
- else if(isP&&atk.on){let tx,ty,L;if(atk.drag){const spinDir=Math.cos(atk.ang)<0?-1:1,a=atk.ang+spinDir*TT*.62,r=25+Math.sin(TT*.24)*2;tx=hx+Math.cos(a)*r;ty=hy-5+Math.sin(a)*r*.78;L=r*1.75+10;hot=1;if(tick)trailPush(c,tx+wx,ty+wy)}else{const a=TT*.46*sgn,r=13+Math.sin(TT*.2)*1.5;tx=hx+Math.cos(a)*r;ty=hy-7+Math.sin(a)*r*.72;L=r*2.25+8}
-  sim(c,hx+wx,hy+wy,tx+wx,ty+wy,L,atk.drag?.055:.12,null)}
+ else if(isP&&atk.on){let tx,ty,L;if(atk.drag){const a=atk.ang,r=17+Math.sin(TT*.3)*1.5;tx=hx+Math.cos(a)*r;ty=hy-3+Math.sin(a)*r;L=r*1.9+8;hot=1}else{const a=TT*.32*sgn,r=10+Math.sin(TT*.2)*1.5;tx=hx+Math.cos(a)*r;ty=hy-7+Math.sin(a)*r*.6;L=r*2.6+6}
+  sim(c,hx+wx,hy+wy,tx+wx,ty+wy,L,.15,null)}
  else{if(!c.idle){const q=c.n?c.n[NN]:null;c.Lc=q?Math.max(11,Math.hypot(q.x-(hx+wx),q.y-(hy+wy))):11}
   if(tick)c.Lc+=(11-c.Lc)*.2;sim(c,hx+wx,hy+wy,null,null,c.Lc,.24,py+8+wy)}
  c.idle=idle?1:0;
@@ -1606,6 +1606,131 @@ function holdRope(t){const g=t.cg,o=g.o;if(!o)return;const c=chs(t),sgn=Math.cos
  sim(c,hx+camR,hy+camQ,tx+camR,ty+camQ,L,pull?.02:.1,null);ropeDraw(c,A,pull?1:0,true);
  const rr=ms*(g.k==='enemy'?9:8);for(let j=0;j<2;j++)wrapRing(tx,ty+(j?3:-3)*ms,rr,rr*.35,TT*.08*(j?-1:1));
  gnt(hx,hy,A);bar(S(t.x)-8,T(t.y)-28,16,2,g.tm,180,'#b388ff')}
+// ===== 8. 자연스러운 사슬 모션 / 얇은 픽셀 체인 / 패링 자세 =====
+// 원래 픽셀 팔레트와 화면 좌표계를 유지하고, 기존 전투 판정은 건드리지 않는다.
+function fineRope(c,A,hot){
+ const a=c.n;if(!a)return;
+ cx.save();cx.lineCap='round';cx.lineJoin='round';
+ // 어두운 외곽선 2px + 금속 하이라이트 1px: 기존 4px 로프보다 가늘게
+ cx.strokeStyle='#111722';cx.lineWidth=2;cx.beginPath();cx.moveTo(a[0].x-camR,a[0].y-camQ);
+ for(let i=1;i<a.length;i++){const p=a[i-1],q=a[i],mx=(p.x+q.x)*.5-camR,my=(p.y+q.y)*.5-camQ;cx.quadraticCurveTo(p.x-camR,p.y-camQ,mx,my)}
+ cx.lineTo(a[a.length-1].x-camR,a[a.length-1].y-camQ);cx.stroke();
+ for(let i=0;i<a.length-1;i++){
+  const p=a[i],q=a[i+1],x=(p.x+q.x)*.5-camR,y=(p.y+q.y)*.5-camQ;
+  cx.strokeStyle=i%2?'#8f9bad':'#d9e0e9';cx.lineWidth=1;cx.beginPath();cx.moveTo(p.x-camR,p.y-camQ);cx.lineTo(q.x-camR,q.y-camQ);cx.stroke();
+  if(i%4===1){cx.fillStyle=hot?A:'#f2f4f8';cx.fillRect(rd(x),rd(y),1,1)}
+ }
+ const p=a[a.length-2],q=a[a.length-1],dx=q.x-p.x,dy=q.y-p.y,d=Math.hypot(dx,dy)||1;
+ Lm(q.x-camR,q.y-camQ,q.x-camR+dx/d*4,q.y-camQ+dy/d*4,1,A,false);
+ cx.restore();
+}
+function softArc(x,y,a0,a1,r,col,alpha,width){
+ cx.save();cx.globalAlpha=alpha;cx.strokeStyle=col;cx.lineWidth=width;cx.lineCap='round';cx.lineJoin='round';cx.beginPath();
+ const n=18;for(let i=0;i<=n;i++){const u=i/n,a=a0+(a1-a0)*u,rr=r*(.92+.08*Math.sin(u*Math.PI));const xx=x+Math.cos(a)*rr,yy=y+Math.sin(a)*rr*.78;if(!i)cx.moveTo(xx,yy);else cx.lineTo(xx,yy)}cx.stroke();cx.restore();
+}
+// ===== 실제 Verlet 사슬 물리 시뮬레이션 =====
+// 각 마디가 독립적인 위치/이전 위치를 가지며, 길이 제약·중력·관성·충돌·끝추 장력을 계산한다.
+function solvePhysicalChain(c,hx,hy,tx,ty,totalLen,gravity=.22,drive=.035){
+ const n=Math.max(4,Math.min(NN,Math.round(c._nodes||NN)));
+ if(!c.n){c.n=Array.from({length:n+1},(_,i)=>{const u=i/n;return{x:hx+(tx-hx)*u,y:hy+(ty-hy)*u,px:hx+(tx-hx)*u,py:hy+(ty-hy)*u}});c._rest=totalLen/n}
+ else if(c.n.length!==n+1){const old=c.n,oldN=old.length-1;c.n=Array.from({length:n+1},(_,i)=>{const u=i/n,v=u*oldN,j=Math.min(oldN-1,Math.floor(v)),f=v-j,p=old[j],q=old[Math.min(oldN,j+1)];return{x:p.x+(q.x-p.x)*f,y:p.y+(q.y-p.y)*f,px:p.px+(q.px-p.px)*f,py:p.py+(q.py-p.py)*f}})}
+ const a=c.n,dx=hx-(c._ax??hx),dy=hy-(c._ay??hy);
+ if(Math.hypot(dx,dy)>90){for(let i=0;i<=n;i++){const u=i/n,p=a[i];p.x=hx+(tx-hx)*u;p.y=hy+(ty-hy)*u;p.px=p.x;p.py=p.y}}
+ c._ax=hx;c._ay=hy;c._rest+=(totalLen/n-c._rest)*.16;
+ // Verlet integration: previous position stores velocity; gravity and air drag create natural lag.
+ a[0].x=hx;a[0].y=hy;a[0].px=hx;a[0].py=hy;
+ for(let i=1;i<=n;i++){const p=a[i],vx=(p.x-p.px)*.986,vy=(p.y-p.py)*.986;p.px=p.x;p.py=p.y;p.x+=vx;p.y+=vy+gravity*(.72+i/n*.48)}
+ // The weighted end follows a spring target, never a directly assigned animation position.
+ const tip=a[n];tip.x+=(tx-tip.x)*drive;tip.y+=(ty-tip.y)*drive;
+ for(let pass=0;pass<9;pass++){
+  a[0].x=hx;a[0].y=hy;
+  for(let i=0;i<n;i++){
+   const p=a[i],q=a[i+1],vx=q.x-p.x,vy=q.y-p.y,d=Math.hypot(vx,vy)||.001,err=(d-c._rest)/d;
+   if(i===0){q.x-=vx*err;q.y-=vy*err}
+   else{p.x+=vx*err*.5;p.y+=vy*err*.5;q.x-=vx*err*.5;q.y-=vy*err*.5}
+  }
+  a[0].x=hx;a[0].y=hy;
+ }
+ // Collision in world coordinates against floor, solid blocks, platforms and loose crates.
+ for(let i=1;i<=n;i++){
+  const p=a[i],wx=p.x/Z,wy=p.y/Z;let hitY=null;
+  if(wy>GY-1)hitY=GY-1;
+  for(const b of BL||[]){if(wx>b.x-1&&wx<b.x+b.w+1&&wy>b.y-1&&wy<b.y+b.h+1){
+   const dl=Math.abs(wx-b.x),dr=Math.abs(b.x+b.w-wx),dt=Math.abs(wy-b.y),db=Math.abs(b.y+b.h-wy),m=Math.min(dl,dr,dt,db);
+   if(m===dt)hitY=b.y-1;else if(m===db)hitY=b.y+b.h+1;else{p.x=(m===dl?b.x-1:b.x+b.w+1)*Z;p.px=p.x}
+  }}
+  for(const o of OW||[]){if(wx>o.x&&wx<o.x+o.w&&wy>o.y-1&&wy<o.y+5&&p.y>p.py)hitY=o.y-1}
+  for(const q of PR||[]){if(!q.held&&Math.abs(wx-q.x)<q.hw&&Math.abs(wy-q.y)<q.hh){const top=q.y-q.hh;if(wy<q.y&&p.y>p.py)hitY=top-1}}
+  if(hitY!==null){p.y=hitY*Z;p.py=p.y-(p.y-p.py)*.12}
+ }
+ a[0].x=hx;a[0].y=hy;
+}
+function chainAimState(t,px,py){
+ const ac=t.act,isP=G.teams[0]===t,moving=(t._mv||0)>.4||Math.abs(t.vx||0)>.55||Math.abs(t.vy||0)>.8;
+ const hx=px+Math.cos(t.face)*5,hy=py-4+Math.sin(t.face)*2;
+ let ang=t.face,len=19,grav=.24,drive=.035,hot=0,nodes=6;
+ if(t.cg)return{hx,hy,ang,len:0,grav,drive,hot,hidden:1,nodes};
+ if(t.lunge&&t.lunge.o){const o=t.lunge.o;ang=Math.atan2(T(o.y-10)-py,S(o.x)-px);len=Math.min(100,Math.hypot(S(o.x)-px,T(o.y-10)-py));hot=1;drive=.11;nodes=NN}
+ else if(t.charge){ang=Math.atan2(t.charge.vy,t.charge.vx);len=38;hot=1;drive=.13;nodes=NN}
+ else if(ac&&ac.sk&&ac.sk.shape){
+  const sk=ac.sk,sh=sk.shape,su=sk.startup_frames||1,av=sk.active_frames||1,rc=sk.recovery_frames||1,tt=ac.t,reach=(sh.radius||sh.length||90)*Z,phase=tt<su?0:tt<su+av?1:2,u=phase===0?tt/Math.max(1,su):phase===1?(tt-su)/Math.max(1,av):Math.min(1,(tt-su-av)/Math.max(1,rc)),sgn=Math.cos(ac.ang)<0?-1:1,arc=!!sh.arc_deg,spin=sh.type==='circle';
+  if(arc){const half=sh.arc_deg*Math.PI/360,a0=ac.ang-(sk.sw||1)*sgn*half-sgn*.7;if(phase===0){ang=ac.ang-(sk.sw||1)*sgn*half-sgn*.7*es(u);len=reach*(.35+.2*es(u))}else if(phase===1){ang=a0+((sk.sw||1)*sgn*2*half+sgn*.7)*eo(u);len=reach*(.55+.42*eo(Math.min(1,u*2)))}else{ang=ac.ang+(sk.sw||1)*sgn*half;len=reach*(.97-.65*es(u))}}
+  else if(spin){if(phase===0){ang=ac.ang-sgn*1.1*es(u);len=reach*(.3+.2*es(u))}else if(phase===1){ang=ac.ang-sgn*1.1+sgn*7.383*eo(u);len=reach*(.5+.42*eo(Math.min(1,u*2.5)))}else{ang=ac.ang+sgn*6.283;len=reach*(.92-.6*es(u))}}
+  else{ang=ac.ang;len=phase===0?Math.max(12,reach*(.3+.2*es(u))):phase===1?reach*(.35+.62*eo(u)):reach*(.97-.65*es(u))}
+  hot=phase===1?1:0;drive=phase===1?.16:.075;grav=.12;nodes=NN;
+ }else if(isP&&atk.on){ang=atk.drag?atk.ang:t.face;len=atk.drag?34:30;drive=.085;hot=1;nodes=NN}
+ else if(isP){const aiming=atk.on,speed=aiming?.205:moving?.155:.052,base=aiming&&atk.drag?atk.ang:t.face;ang=base+TT*speed*(Math.cos(t.face)<0?-1:1);len=aiming?34:moving?22:19;drive=aiming?.075:moving?.045:.028;grav=.27;nodes=aiming?NN:(moving?7:6)}
+ else{ang=t.face;len=18;drive=.025;grav=.27;nodes=6}
+ return{hx,hy,ang,len,grav,drive,hot,nodes};
+}
+function chainDraw(t,px,py){
+ const c=chs(t),A=COL[cur(t).pk],isP=G.teams[0]===t,tick=c.tk!==TT;c.tk=TT;
+ if(tick){for(const q of c.tr)q.a-=.16;c.tr=c.tr.filter(q=>q.a>0)}
+ const s=chainAimState(t,px,py);if(s.hidden){gnt(s.hx,s.hy,A);return}
+ const wx=camR,wy=camQ,tx=s.hx+Math.cos(s.ang)*s.len,ty=s.hy+Math.sin(s.ang)*s.len;c._nodes=s.nodes||NN;
+ solvePhysicalChain(c,s.hx+wx,s.hy+wy,tx+wx,ty+wy,s.len,s.grav,s.drive);
+ const tip=c.n[c.n.length-1];if(tick&&(s.hot||Math.hypot(t.vx||0,t.vy||0)>.8)){c.tr.push({x:tip.x,y:tip.y,a:s.hot?1:.48});if(c.tr.length>7)c.tr.shift()}
+ if(c.tr.length>1){cx.save();cx.lineCap='round';for(let i=1;i<c.tr.length;i++){const p=c.tr[i-1],q=c.tr[i];cx.globalAlpha=Math.min(p.a,q.a)*.35;cx.strokeStyle=A;cx.lineWidth=2;cx.beginPath();cx.moveTo(p.x-wx,p.y-wy);cx.quadraticCurveTo((p.x+q.x)*.5-wx,(p.y+q.y)*.5-wy,q.x-wx,q.y-wy);cx.stroke()}cx.restore()}
+ fineRope(c,A,s.hot);
+ cx.fillStyle='#151b27';cx.beginPath();cx.arc(tip.x-wx,tip.y-wy,2.2,0,6.283);cx.fill();cx.fillStyle=s.hot?A:'#d9e0e9';cx.fillRect(rd(tip.x-wx),rd(tip.y-wy),2,2);
+ gnt(s.hx,s.hy,A);
+}
+
+// 적 투척 시 비행형 적의 자동 호버링 전환을 잠시 막고, 투척 관성을 유지한다.
+const _throwChainPhysics=throwIt;
+throwIt=function(t,ang){
+ const g=t&&t.cg,o=g&&g.o,wasFly=!!(g&&g.k==='enemy'&&o&&o.flyAIEnabled);
+ _throwChainPhysics(t,ang);
+ if(wasFly&&o&&o.thrown){o._chainThrownFly=1;o._chainThrowVx=o.thrown.vx;o._chainThrowVy=o.thrown.vy;o.fly=false;o.flyLanded=true;o.mobState='landed';o.mobTimer=0}
+};
+// drawWeapon이 이 함수 참조를 사용하므로, 기존 사슬 전투 판정/스킬은 그대로 유지된다.
+const _drawHeroPose=drawHero;
+drawHero=function(t,mv){
+ if(t.parry&&t.parry.manual){cx.save();cx.translate(0,2);cx.scale(1,.82);_drawHeroPose(t,mv);cx.restore();return}
+ _drawHeroPose(t,mv);
+};
+// 패링 중에는 수평 이동을 잠시 고정하고 수직 물리만 유지한다.
+const _stepParry=step;
+step=function(){
+ const p=G&&G.teams&&G.teams[0],lock=!!(p&&p.parry&&p.parry.manual&&p.parry.until>=G.f),x=lock?p.x:0;
+ _stepParry();
+ if(lock&&G&&G.teams&&G.teams[0]===p&&p.parry&&p.parry.manual){p.x=x;p.vx=0}
+ if(G&&!G.over){const list=[...(G.teams||[]),...(G.foes||[])];for(const t of list){if(!t||!t._chainThrownFly||t.thrown)continue;if(t.stun>=70){t._chainThrownFly=0;continue}if(t.fly){t.fly=false;t.flyLanded=true;t.mobState='landed';t.mobTimer=0;t.vx=(t._chainThrowVx||0)*.55;t.vy=(t._chainThrowVy||0)*.55}if(t.gr){t.flyLanded=false;t._chainThrownFly=0;delete t._chainThrowVx;delete t._chainThrowVy}}}
+};
+// 패링은 낮은 자세 + 빠른 회전 + 노란 잔상으로 즉시 구분한다.
+guardChain=function(t,px,py){
+ const P=t.parry,age=Math.max(0,G.f-P.start),ang=P.ang!==undefined?P.ang:t.face,A=COL[cur(t).pk],c=chs(t),hx=px+Math.cos(ang)*4,hy=py-4;
+ const spin=ang+TT*(Math.cos(ang)<0?-.22:.22),len=age<8?25:22,tx=hx+Math.cos(spin)*len,ty=hy+Math.sin(spin)*len;c._nodes=7;
+ solvePhysicalChain(c,hx+camR,hy+camQ,tx+camR,ty+camQ,len,.10,.14);
+ fineRope(c,A,1);
+ const tip=c.n[c.n.length-1],gx=(hx+tip.x-camR)*.5,gy=(hy+tip.y-camQ)*.5;
+ softArc(gx,gy,spin-1.15,spin+1.15,age<8?11:9,'#ffd54f',age<8?.88:.48,age<8?2:1.4);
+ cx.fillStyle='#ffd54f';cx.fillRect(rd(tip.x-camR)-1,rd(tip.y-camQ)-1,3,3);cx.fillStyle='#fff';cx.fillRect(rd(tip.x-camR),rd(tip.y-camQ),1,1);
+ if(age<5){cx.globalAlpha=1-age/5;cx.strokeStyle='#ffe08a';cx.lineWidth=1;cx.beginPath();cx.ellipse(gx,gy,9+age*2,(9+age*2)*.78,0,0,6.283);cx.stroke();cx.globalAlpha=1}
+ gnt(hx,hy,A);
+}
+// 기존 chainDraw 참조를 사용하는 drawWeapon wrapper는 그대로 두고, 패링 중에는 위 guardChain만 노출한다.
+
 chainFx=function(){const p=G.teams[0];
  for(const t of G.teams)if(t.cg&&!t.dead)holdRope(t);
  const mk=atk.mk;if(mk){const br=(m,c)=>{const x=S(m.x),y=T(m.y),r=(m.k==='enemy'||m.k==='boss'?11:10)+((TT>>3)&1);cx.fillStyle=c;for(const[a,b]of[[-1,-1],[1,-1],[-1,1],[1,1]]){cx.fillRect(x+a*r-(a>0?2:0),y+b*r,3,1);cx.fillRect(x+a*r,y+b*r-(b>0?2:0),1,3)}if(c==='#ff3b3b'){cx.fillRect(x-1,y-1,3,3);cx.fillRect(x-1,y-r-2,3,1);cx.fillRect(x-1,y+r+2,3,1)}};for(const m of mk.all)br(m,m===mk.aim?'#ff3b3b':'#ffd54f')}
