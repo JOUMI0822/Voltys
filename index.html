@@ -1605,7 +1605,7 @@ function chainDraw(t,px,py){const c=CS(t),A=COL[cur(t).pk],isP=G.teams[0]===t,ac
  else if(t.charge){const a=Math.atan2(t.charge.vy,t.charge.vx);tx=hx+Math.cos(a)*34;ty=hy+Math.sin(a)*34;hot=1}
  else if(ac&&(ac.sk.cs||ac.slot==='whip')){const s=swing(ac);tx=hx+Math.cos(s.ang)*s.len;ty=hy+Math.sin(s.ang)*s.len;
   if(s.ph===1){perp=-s.d*3*Math.sin(Math.PI*s.u);hot=1}else{sag=s.ph===0?3*(1-s.u):2*s.u;perp=-s.d*1.5;hot=(s.ph===2&&s.u<.3)?1:0}}
- else if(isP&&atk.on){const wu=Math.min(1,(c.aimT||0)/24),a=TT*(.32+.3*wu)*sgn,dr=atk.drag?1:0,ba=atk.drag?atk.ang:(sgn<0?Math.PI:0),R0=11+4*wu+dr*3,off=dr*(12+8*wu),ox0=hx+Math.cos(ba)*off,oy0=hy-2+Math.sin(ba)*off;
+ else if(isP&&atk.on){const wu=Math.min(1,(c.aimT||0)/24),a=TT*(.10+.10*wu)*sgn,dr=atk.drag?1:0,ba=atk.drag?atk.ang:(sgn<0?Math.PI:0),R0=11+4*wu+dr*3,off=dr*(12+8*wu),ox0=hx+Math.cos(ba)*off,oy0=hy-2+Math.sin(ba)*off;
   tx=ox0+Math.cos(a)*R0;ty=oy0+Math.sin(a)*R0*.85;perp=-sgn*2.5*(.5+wu);sag=0;hot=(dr||wu>.6)?1:0}
  else{tx=hx-sgn+c.sway+Math.sin(TT*.08)*1.2;ty=hy+9+cl(-(t.jy||0),-6,6)*.5;sag=2}
  const P=curve(hx,hy,tx,ty,perp,sag);
