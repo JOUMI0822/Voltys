@@ -170,7 +170,7 @@
 
     const W=960,H=540,R=18,AW=2400,AH=2400,cv=document.getElementById('hud'),cx=cv.getContext('2d');
     const COL={accelerate:'#4fc3f7',heat:'#ff7043',cold:'#9ee7f0',gravity:'#b388ff'};
-    const SW=180,INV=18,REGEN=1.5,RATIO=.5,GMAX=1000;
+    const SW=180,INV=18,REGEN=1.3,RATIO=.5,GMAX=1000;
     const keys={},mouse={x:480,y:270,down:false};let G=null,SEL=[],GAME_MODE='endless',PLAYER_COUNT=2,STAGE='random',SHAKE_MULT=.7,introTimer=0,introDone=null,lastChainTap=0,settings={buttonSize:100,buttonAlpha:75};
     const cur=t=>t.chars[t.a],rnd=a=>a[Math.floor(Math.random()*a.length)];
     function mkChar(pk,wk){const slots={};for(const s in DATA.weapons[wk].slots)slots[s]=resolve(pk,wk,s).sk;if(wk==='chain'){for(const s of['skill_1','skill_2','skill_3','ultimate'])delete slots[s];slots.whip={id:'chain_whip',shape:{type:'melee_thrust',length:260,width:26},startup_frames:8,active_frames:3,recovery_frames:16,cooldown_frames:50,damage:16,effects:[{type:'knockback',force:70}],tags:['melee']}}return{pk,wk,slots,hp:300,max:300,pool:0,cd:{},gauge:0,ko:false,cn:DATA.powers[pk].name+" "+DATA.weapons[wk].name}}
@@ -253,8 +253,8 @@
       if(c.hp<c.max*.2&&!(t.lw>0)&&!(t.lwc>0)){t.lw=240;t.lwc=1500;G.pop.push({x:t.x,y:t.y-30,s:'긴급 회복!',c:'#6ee7b7',l:50})}
       if(t.lw>0&&G.f%4===0)parts.push({x:t.x+Math.random()*12-6,y:t.y+8,z:4,vx:0,vy:0,vz:.9,l:20,m:20,c:'#6ee7b7',s:2,g:-.02});
       const sf=G.f-(t.lh||-999),far=en.dead||Math.hypot(en.x-t.x,en.y-t.y)>420;
-      if(c.hp<c.max){let r=t.lw>0?.04:sf>120?.008:.004;if(sf>120&&far)r*=1.6;c.hp=Math.min(c.max,c.hp+c.max*r/60)}
-      if(c.pool>0&&c.hp<c.max&&sf>90){const h=Math.min(c.pool,c.max-c.hp,c.max*.035/60);c.hp+=h;c.pool-=h}}
+      if(c.hp<c.max){let r=t.lw>0?.035:sf>120?.007:.0035;if(sf>120&&far)r*=1.6;c.hp=Math.min(c.max,c.hp+c.max*r/60)}
+      if(c.pool>0&&c.hp<c.max&&sf>90){const h=Math.min(c.pool,c.max-c.hp,c.max*.03/60);c.hp+=h;c.pool-=h}}
      const o=t.chars[1-t.a];if(o&&!o.ko&&o.pool>0&&o.hp<o.max){const h=Math.min(o.pool,o.max*REGEN/100/60);o.hp+=h;o.pool-=h}
      t.burn=t.burn.filter(b=>{dot(t,b.dps/60);return--b.left>0});if(t.dead)return;
      if(t.bind>0&&t.bb)dot(t,t.bb/60);else t.bb=0;
@@ -1375,7 +1375,7 @@ function hitFx(a,en,dd,ang){ang=ang||0;const pw=cl(dd/38,.35,2),A=COL[cur(a).pk]
  vfx({t:'star',x,y,a0:ang,r:12+pw*10,n:8,life:9,c:kc});
  if(pw>.8)vfx({t:'flash',x,y,r:8+pw*5,life:5,c:'#fff'});
  vfx({t:'ray',x,y,a:ang,r:18+pw*14,life:6});spk(x,y,ang,kc,4+((pw*4)|0))}
-const _hit=hit;hit=function(a,en,dmg,f,ang){if(a&&a.id===0&&G&&G.mode!=='pvp')dmg*=.95;const h0=cur(en).hp,r=_hit(a,en,dmg,f,ang),dd=h0-cur(en).hp;if(dd>.5&&G&&a!==en)hitFx(a,en,dd,ang);return r};
+const _hit=hit;hit=function(a,en,dmg,f,ang){if(a&&a.id===0&&G&&G.mode!=='pvp')dmg*=.95*.85;else if(a&&a.id===1&&G&&G.mode!=='pvp')dmg*=a.kind==='boss'?1.5:1.22;const h0=cur(en).hp,r=_hit(a,en,dmg,f,ang),dd=h0-cur(en).hp;if(dd>.5&&G&&a!==en)hitFx(a,en,dd,ang);return r};
 const _dp=doParry;doParry=function(en,a,ang){const pf=_dp(en,a,ang);vfx({t:'star',x:(en.x+a.x)/2,y:en.y-8,a0:0,r:pf?32:22,n:pf?12:8,life:11,c:pf?'#fff':'#9bb0ff'});vfx({t:'slash',x:en.x,y:en.y-6,a:Math.atan2(a.y-en.y,a.x-en.x),r:pf?24:17,span:2.2,sw:1,life:9,c:pf?'#fff':'#9bb0ff'});return pf};
 // 적 근접 공격: 호/충격파 이펙트
 const _ms=mobStrike;mobStrike=function(t,en,damage,range,width,knock){const r=_ms(t,en,damage,range,width===undefined?58:width,knock||0);
