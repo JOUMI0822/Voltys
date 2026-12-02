@@ -1666,35 +1666,6 @@ chainFx=function(){const p=G.teams[0];
  drawDrops();drawV()};
 // 붙잡은 적이 큰 몸집이어도 겹치지 않게 위치 보정
 const _hu=holdUpd;holdUpd=function(){const fl0=PR.map(c=>c.fly||0);_hu();if(!G)return;
- // 다중 적 웨이브: G.teams에 선택되지 않은 적도 투척 상태를 갱신
- if(G.foes&&G.mode!=='pvp'){
-  const teamSet=new Set(G.teams);
-  for(const t of G.foes){
-   if(teamSet.has(t)||t.dead)continue;
-   const th=t.thrown;if(!th)continue;
-   if(t.act&&t.act.sk.shape.type.startsWith('dash')){
-    t.thrown=null;
-    if(t.flyAIEnabled){t.fly=true;t.mobState='flyAscend';t.mobTimer=24}
-    continue
-   }
-   const nx=t.x+th.vx;let ny=t.y+th.vy;
-   if(ny+(t.chh||14)>GY)ny=GY-(t.chh||14);
-   let hT=nx<=(t.chw||11)+22||nx>=AW-(t.chw||11)-22||ny<=(t.chh||14);
-   if(!hT)for(const b of BL)if(nx+11>b.x&&nx-11<b.x+b.w&&ny+14>b.y&&ny-14<b.y+b.h){hT=true;break}
-   if(hT){
-    t.thrown=null;hit(th.own,t,40,[],0);t.stun=70;t.act=null;t.jy=0;t.vx=t.vy=0;t.frz=0;
-    if(t.flyAIEnabled){t.fly=true;t.mobState='flyAscend';t.mobTimer=24}
-    boom(t.x,t.y,'#b388ff');shake=8;hs=5;pop(t.x,t.y-30,'벽 충돌!','#ffd54f')
-   }else{
-    t.x=nx;t.y=ny;
-    if(G.f%2===0)parts.push({x:t.x,y:t.y,z:0,vx:0,vy:0,vz:0,l:10,m:10,c:'#b388ff',s:2,g:0});
-    if((60-th.t>8&&ny+(t.chh||14)>=GY)||--th.t<=0){
-     t.thrown=null;
-     if(t.flyAIEnabled){t.fly=true;t.mobState='flyAscend';t.mobTimer=24}
-    }
-   }
-  }
- }
  PR.slice().forEach((c,i)=>{const b=fl0[i];if(b>0&&!c.held){const hitE=b>1&&c.fly===0,stop=b<=47&&Math.hypot(c.vx,c.vy)<8;if(hitE||stop)breakCrate(c)}});
  for(const t of G.teams){const g=t.cg;if(g&&g.k==='enemy'&&g.pl<=0&&g.o&&!t.dead){const o=g.o,sd=Math.cos(t.face)<0?-1:1,nx=t.x+sd*(26+(o.hr||12)*1.1);if(!blk(nx,t.y-8)){o.x=nx;o.y=t.y-8-((o.chh||14)-14)*.6}}}};
 // 패링 중 이동 고정
