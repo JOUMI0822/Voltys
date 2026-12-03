@@ -1357,9 +1357,28 @@ const pl=(x,y,w,h,c,wh)=>{x=rd(x);y=rd(y);cx.fillStyle=O;cx.fillRect(x-1,y-1,w+2
 const rc_=(x,y,w,h,c)=>{cx.fillStyle=c;cx.fillRect(rd(x),rd(y),w,h)};
 const gl=(x,y,c,a,wh)=>{x=rd(x);y=rd(y);cx.globalAlpha=wh?1:cl(a*.4,0,1);cx.fillStyle=wh?'#fff':c;cx.fillRect(x-3,y-3,7,7);cx.globalAlpha=wh?1:cl(a+.25,0,1);cx.fillRect(x-1,y-1,3,3);cx.globalAlpha=1};
 const jt=(x,y,c,wh)=>{x=rd(x);y=rd(y);cx.fillStyle=O;cx.fillRect(x-1,y-1,3,3);cx.fillStyle=wh?'#fff':c;cx.fillRect(x,y,1,1)};
-function ik2(x1,y1,x2,y2,l1,l2,s){const dx=x2-x1,dy=y2-y1;let d=Math.hypot(dx,dy)||.01;d=Math.min(l1+l2-.01,Math.max(Math.abs(l1-l2)+.01,d));const a=Math.acos(cl((l1*l1+d*d-l2*l2)/(2*l1*d),-1,1)),q=Math.atan2(dy,dx)+a*s;return[x1+Math.cos(q)*l1,y1+Math.sin(q)*l1]}
+function ik2(x1,y1,x2,y2,l1,l2,s){
+  // 목표점이 관절 길이의 합보다 멀거나 차이보다 가까우면,
+  // 팔/다리를 늘려 그리는 대신 도달 가능한 범위 안으로 손목·발목을 보정한다.
+  const dx=x2-x1,dy=y2-y1,raw=Math.hypot(dx,dy),base=Math.atan2(dy,dx);
+  const minD=Math.abs(l1-l2)+.05,maxD=Math.max(Math.abs(l1-l2)+.05,l1+l2-.05);
+  const d=cl(raw,minD,maxD),ux=raw>.001?dx/raw:Math.cos(base),uy=raw>.001?dy/raw:Math.sin(base);
+  x2=x1+ux*d;y2=y1+uy*d;
+  const a=Math.acos(cl((l1*l1+d*d-l2*l2)/(2*l1*d),-1,1)),q=base+a*s;
+  return[x1+Math.cos(q)*l1,y1+Math.sin(q)*l1,x2,y2]
+}
 // 2관절 팔다리. bend: 아래로 뻗은 다리에서 +1=무릎이 뒤, -1=무릎이 앞
-function L2(Sh,Hn,l1,l2,bd,wd,c,wh,ext,ec){const k=ik2(Sh[0],Sh[1],Hn[0],Hn[1],l1,l2,bd);ln(Sh[0],Sh[1],k[0],k[1],wd,c,wh);ln(k[0],k[1],Hn[0],Hn[1],Math.max(1,wd-1),c,wh);jt(k[0],k[1],ec||'#d6e0e4',wh);if(ext){const dx=Hn[0]-k[0],dy=Hn[1]-k[1],d=Math.hypot(dx,dy)||1;ln(Hn[0],Hn[1],Hn[0]+dx/d*ext,Hn[1]+dy/d*ext,2,ec||'#e0e5e5',wh)}return k}
+function L2(Sh,Hn,l1,l2,bd,wd,c,wh,ext,ec){
+  const k=ik2(Sh[0],Sh[1],Hn[0],Hn[1],l1,l2,bd);
+  // IK가 보정한 실제 손목/발목 좌표를 후속 장갑·무기 렌더링에도 사용한다.
+  Hn[0]=k[2];Hn[1]=k[3];
+  ln(Sh[0],Sh[1],k[0],k[1],wd,c,wh);
+  ln(k[0],k[1],Hn[0],Hn[1],Math.max(1,wd-1),c,wh);
+  jt(k[0],k[1],ec||'#d6e0e4',wh);
+  jt(Hn[0],Hn[1],ec||'#d6e0e4',wh);
+  if(ext){const dx=Hn[0]-k[0],dy=Hn[1]-k[1],d=Math.hypot(dx,dy)||1;ln(Hn[0],Hn[1],Hn[0]+dx/d*ext,Hn[1]+dy/d*ext,2,ec||'#e0e5e5',wh)}
+  return k
+}
 const hd=(Sh,a,r)=>[Sh[0]+Math.cos(a)*r,Sh[1]+Math.sin(a)*r];
 
 // ---------- 이펙트 리스트 ----------
@@ -2059,7 +2078,7 @@ function gunner(t,P,w){
  pl(-9,-43+b,18,12,'#26333a',w);pl(-7,-41+b,14,8,'#69777c',w);pl(-5,-38+b,10,3,'#101a20',w);rc_(-4,-37+b,8,2,P.low?'#ff3434':'#ff5739');
  // oversized right cannon with animated recoil
  const sh=[9,-32+b],ang=n==='butt'?aA(P,.3,-1.2,.8):aA(P,.25,-.75,.2),end=hd(sh,ang,20-kick);
- L2(sh,end,8,8,-1,8,'#66757b',w);pl(end[0]-5,end[1]-5,12,10,'#303c43',w);ln(end[0],end[1],end[0]+Math.cos(ang)*12,end[1]+Math.sin(ang)*12,7,'#9aa8ac',w);
+ L2(sh,end,10,10,-1,8,'#66757b',w);pl(end[0]-5,end[1]-5,12,10,'#303c43',w);ln(end[0],end[1],end[0]+Math.cos(ang)*12,end[1]+Math.sin(ang)*12,7,'#9aa8ac',w);
  ln(end[0]+Math.cos(ang)*8,end[1]+Math.sin(ang)*8,end[0]+Math.cos(ang)*13,end[1]+Math.sin(ang)*13,3,'#1b252c',w);
  if(fire&&!w)gl(end[0]+Math.cos(ang)*14,end[1]+Math.sin(ang)*14,'#ffad48',.9,w);
  const sh2=[-11,-31+b],hand=hd(sh2,1.5,13);L2(sh2,hand,7,7,1,7,'#526168',w);pl(hand[0]-5,hand[1]-3,9,7,'#303c43',w);
