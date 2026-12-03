@@ -892,8 +892,11 @@
       if(t.gcd>0)t.gcd--;
       const th=t.thrown;if(th){if(t.act&&t.act.sk.shape.type.startsWith('dash')){t.thrown=null;if(t.flyAIEnabled){t.fly=true;t.mobState='flyAscend';t.mobTimer=24}}else{const nx=t.x+th.vx;let ny=t.y+th.vy;if(ny+(t.chh||14)>GY)ny=GY-(t.chh||14);let hT=nx<=(t.chw||11)+22||nx>=AW-(t.chw||11)-22||ny<=(t.chh||14);
         if(!hT)for(const b of BL)if(nx+11>b.x&&nx-11<b.x+b.w&&ny+14>b.y&&ny-14<b.y+b.h){hT=true;break}
-        if(hT){t.thrown=null;hit(th.own,t,40,[],0);t.stun=70;t.act=null;t.jy=0;t.vx=t.vy=0;t.frz=0;if(t.flyAIEnabled){t.fly=true;t.mobState='flyAscend';t.mobTimer=24}boom(t.x,t.y,'#b388ff');shake=8;hs=5;pop(t.x,t.y-30,'벽 충돌!','#ffd54f')}
-        else{t.x=nx;t.y=ny;if(G.f%2===0)parts.push({x:t.x,y:t.y,z:0,vx:0,vy:0,vz:0,l:10,m:10,c:'#b388ff',s:2,g:0});if((60-th.t>8&&ny+(t.chh||14)>=GY)||--th.t<=0){t.thrown=null;if(t.flyAIEnabled){t.fly=true;t.mobState='flyAscend';t.mobTimer=24}}}}}}
+        // 던져진 적이 다른 적과 부딪혀도 공중에 멈추지 않고 충돌을 마무리한다.
+        let bodyHit=null;if(!hT){const targets=G.mode==='pvp'?[G.teams[1-t.id]]:(G.foes||[]);for(const e of targets){if(!e||e===t||e.dead||e.held||e.inv>0)continue;const rr=(t.hr||R)+(e.hr||R);if(Math.abs(nx-e.x)<rr&&Math.abs(ny-e.y)<(t.chh||14)+(e.chh||14)){bodyHit=e;break}}}
+        if(bodyHit){t.x=nx;t.y=ny;t.thrown=null;hit(th.own,bodyHit,32,[{type:'knockback',force:90}],Math.atan2(bodyHit.y-t.y,bodyHit.x-t.x));bodyHit.stun=Math.max(bodyHit.stun||0,24);t.stun=Math.max(t.stun||0,24);t.act=null;t.vx=t.vy=0;t.frz=0;if(t.flyAIEnabled){t.fly=true;t.mobState='flyAscend';t.mobTimer=24;t.mobWarn=0}boom((t.x+bodyHit.x)/2,(t.y+bodyHit.y)/2,'#b388ff');shake=Math.max(shake,6);hs=Math.max(hs,4)}
+        else if(hT){t.thrown=null;hit(th.own,t,40,[],0);t.stun=70;t.act=null;t.jy=0;t.vx=t.vy=0;t.frz=0;if(t.flyAIEnabled){t.fly=true;t.mobState='flyAscend';t.mobTimer=24;t.mobWarn=0}boom(t.x,t.y,'#b388ff');shake=8;hs=5;pop(t.x,t.y-30,'벽 충돌!','#ffd54f')}
+        else{t.x=nx;t.y=ny;if(G.f%2===0)parts.push({x:t.x,y:t.y,z:0,vx:0,vy:0,vz:0,l:10,m:10,c:'#b388ff',s:2,g:0});if((60-th.t>8&&ny+(t.chh||14)>=GY)||--th.t<=0){t.thrown=null;if(t.flyAIEnabled){t.fly=true;t.mobState='flyAscend';t.mobTimer=24;t.mobWarn=0}}}}}}
      for(const c of PR)if(c.fly>0){c.fly--;const targets=G.mode!=='pvp'&&c.own&&c.own.id===0?(G.foes||[]):[G.teams[1-c.own.id]];for(const e of targets)if(e&&!e.dead&&!e.held&&Math.abs(c.x-e.x)<c.hw+12&&Math.abs(c.y-e.y)<c.hh+14){hit(c.own,e,35,[{type:'knockback',force:190}],Math.atan2(c.vy,c.vx));c.fly=0;c.vx*=.2;c.vy=-3;shake=5;hs=3;break}}}
     function aEnd(){if(!atk.on)return;atk.on=0;if(!G||G.over||G.paused||G.cine){atk.drag=0;return}if(!tok(3)&&!tok(5)&&!tok(6)){atk.drag=0;return}
      const t=G.teams[0],en=G.teams[1],nr=!en.dead&&!atk.drag&&Math.hypot(en.x-t.x,en.y-t.y)<230,ang=atk.drag?atk.ang:nr?aim(t,en):(t.fd<0?Math.PI:0);if(nr)t.fd=Math.cos(ang)<0?-1:1;
@@ -1268,7 +1271,7 @@
     const oldKo=ko;
     ko=function(t){const was=G&&G.wave,nw=G&&G.nw;oldKo(t);if(G&&G.foes&&G.mode!=='pvp'&&t.id&&G.foes.includes(t)){if(G.foes.some(f=>!f.dead)){G.wave=was;G.nw=nw}else{G.teams[1]=t}}};
     const oldStep=step;
-    function recoverThrownFoe(f){if(!f)return;if(f.dead){f.thrown=null;f.held=null;return}if(f.thrown&&G.f-f.thrown.sf>90){f.thrown=null;f.stun=Math.max(f.stun||0,20);f.act=null;f.vx=f.vy=0;if(f.flyAIEnabled&&!f.flyLanded){f.fly=true;f.mobState='flyAscend';f.mobTimer=24;f.mobWarn=0}else f.mobState='chase'}if(f.held&&(!f.held.cg||f.held.cg.o!==f))f.held=null}
+    function recoverThrownFoe(f){if(!f)return;if(f.dead){f.thrown=null;f.held=null;return}if(f.thrown){const age=G.f-(Number.isFinite(f.thrown.sf)?f.thrown.sf:G.f);if(age>90){f.thrown=null;f.stun=Math.max(f.stun||0,20);f.act=null;f.vx=f.vy=0;if(f.flyAIEnabled&&!f.flyLanded){f.fly=true;f.mobState='flyAscend';f.mobTimer=24;f.mobWarn=0}else f.mobState='chase'}}if(f.held&&(!f.held.cg||f.held.cg.o!==f||f.held.dead))f.held=null}
     step=function(){if(G&&G.foes&&G.mode!=='pvp'){const p=G.teams[0],target=nearestFoe(p,G.foes);if(target)G.teams[1]=target;oldStep();if(!G||G.over)return;
       for(const f of G.foes){recoverThrownFoe(f);if(f===G.teams[1]||f.dead)continue;upd(f,p);recoverThrownFoe(f)}
       // 플레이어 투사체의 추가 적 충돌
