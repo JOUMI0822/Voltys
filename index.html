@@ -2003,72 +2003,161 @@ function pvDraw(){if(!sel||!pc||P.classList.contains('hidden')||G)return;const S
 </script>
 
 <script>
-/* VOLTIS FINAL CHARACTER REMAKE — player silhouette pass
-   Enemy and boss rigs are supplied by the existing REMAKE v2 DR system above.
-   This final pass replaces the old flat player sprite while preserving hitboxes,
-   weapon rendering, movement, damage flash, and all combat state. */
-drawHero=function(t,mv){
- cx.save();cx.scale(.78,.78);
- const A=COL[cur(t).pk],flash=t.hf>0,run=mv>.4&&!t.act,air=!t.gr,
-       ph=(t.ph||0)*2.2,step=run?Math.sin(ph)*2:0,
-       bob=air?-1:run?0:Math.sin(TT*.12)*.45,
-       sway=Math.sin(TT*.16),atk=!!(t.act&&t.act.began),guard=!!(t.parry&&t.parry.manual),
-       OUT='#0e131a',INK='#171d2b',DARK='#252d42',MID='#46536d',LITE='#8493ae',PALE='#c4d0df',
-       RED='#a92d43',RED2='#e04b58',CYAN='#55dff2',CYAN2='#b5f7ff';
- const C=c=>flash?'#fff':t.rb?rc(c):c;
- const px=(x,y,w,h,c)=>{cx.fillStyle=C(c);cx.fillRect(Math.round(x),Math.round(y+bob),Math.max(1,Math.round(w)),Math.max(1,Math.round(h)))};
- const plate=(x,y,w,h,c,edge=OUT)=>{px(x-1,y-1,w+2,h+2,edge);px(x,y,w,h,c)};
- const line=(x,y,X,Y,c,n=1)=>pline(Math.round(x),Math.round(y+bob),Math.round(X),Math.round(Y+bob),C(c),n);
- const limb=(x,y,X,Y,w,c,hi)=>{line(x,y,X,Y,OUT,w+2);line(x,y,X,Y,c,w);if(hi)line(x-1,y-1,X-1,Y-1,hi,1)};
- // Rear thruster pack and scarf tails
- plate(-7,-19,14,9,INK);plate(-6,-18,3,6,MID);plate(3,-18,3,6,MID);
- px(-8,-15,3,2,CYAN);px(5,-15,3,2,CYAN);
- line(-5,-17,-11,-13,RED,2);line(-11,-13,-15,-9,RED2,2);line(4,-17,9,-14,RED,2);
- // Legs: articulated greaves, knees, and broad pixel boots
- const stride=run?step:air?1:0;
- limb(-3,-8,-5+stride,-2,4,DARK,MID);limb(4,-8,5-stride,-2,4,MID,PALE);
- plate(-8+stride,-5,6,4,MID);px(-7+stride,-4,3,1,PALE);plate(2-stride,-5,6,4,DARK);
- plate(-9+stride,-2,8,3,INK);plate(2-stride,-2,8,3,INK);
- px(-8+stride,-1,6,1,RED);px(3-stride,-1,6,1,CYAN);
- // Waist and layered torso armor
- plate(-6,-13,12,6,INK);plate(-5,-12,10,4,DARK);px(-4,-11,8,1,MID);
- plate(-8,-22,16,10,DARK);plate(-7,-21,14,7,MID);
- px(-6,-20,12,2,LITE);px(-6,-14,12,1,INK);
- // Chest power cell, framed like a small mechanical window
- plate(-3,-19,6,5,OUT);plate(-2,-18,4,3,'#16758a');px(-1,-18,2,2,CYAN2);px(1,-17,1,1,'#fff');
- // Asymmetric shoulder plates and arm joints
- plate(-10,-21,5,6,INK);plate(-9,-20,4,4,MID);px(-9,-20,2,1,PALE);
- plate(5,-21,5,6,DARK);plate(6,-20,4,4,MID);px(7,-20,2,1,LITE);
- const armL=atk?-2:guard?-3:run?step*.5:Math.sin(TT*.12)*.4,
-       armR=atk?3:guard?-1:run?-step*.5:Math.sin(TT*.12+1)*.4;
- cx.save();cx.translate(-8,-18);cx.rotate(armL*.035);limb(0,0,-2,7,4,DARK,MID);plate(-5,5,6,4,INK);px(-4,6,3,1,PALE);cx.restore();
- cx.save();cx.translate(8,-18);cx.rotate(armR*.035+(atk?-.16:0));limb(0,0,2,7,4,MID,PALE);plate(0,5,6,4,DARK);px(1,6,3,1,LITE);cx.restore();
- // Neck and helmet: compact visor, brow ridge, side fins
- plate(-3,-25,6,4,INK);plate(-6,-30,12,7,DARK);plate(-5,-29,10,5,MID);
- px(-4,-29,8,1,PALE);plate(-4,-27,8,2,INK);px(-3,-27,6,1,CYAN);px(2,-27,2,1,CYAN2);
- plate(-7,-28,2,4,INK);plate(5,-28,2,4,INK);px(-7,-29,2,1,RED);px(6,-29,2,1,RED2);
- // Helmet crown and small crest
- plate(-4,-32,8,3,INK);px(-3,-32,6,1,LITE);px(-1,-34,3,2,RED);px(-2,-33,2,1,RED2);
- // Animated energy seams and attack-state accents
- px(-6,-17,1,3,CYAN);px(5,-17,1,3,CYAN);px(-5,-12,2,1,PALE);
- if(atk){line(7,-17,11,-20,CYAN,1);px(10,-21,2,2,CYAN2)}
- if(guard){cx.globalAlpha=.85;cx.strokeStyle=C(CYAN);cx.lineWidth=1;cx.beginPath();cx.arc(0,-10,12,-1.05,1.05);cx.stroke();cx.globalAlpha=1;px(-1,-23,2,2,'#fff')}
- if(air){px(-8,-3,2,1,CYAN);px(7,-3,2,1,CYAN)}
- cx.restore();
-};
+/* VOLTIS ENEMY & BOSS VISUAL PASS v2
+   Player drawing is intentionally untouched. Only enemy/boss rig renderers are replaced. */
+(()=>{
+'use strict';
+const R=window.__RIG;if(!R||!R.DR)return;
+const {ln,pl,rc_,gl,jt,L2,hd,foot,aA,cl,es,lp,TAU}=R;
+const O='#0e131a';
+const poseMove=P=>Math.max(0,Math.min(1,P.run||0));
 
-/* Crisp pixel presentation for every rig: disable smoothing locally without
-   changing the game's global canvas settings or any hitbox/scale values. */
-(function(){
- const _render=render;
- render=function(){
-  const old=cx.imageSmoothingEnabled;
-  cx.imageSmoothingEnabled=false;
-  try{return _render.apply(this,arguments)}
-  finally{cx.imageSmoothingEnabled=old}
- };
+// 1) Scout: low, agile silhouette, segmented armor, hooked forearms and cyan reactor.
+function scout(t,P,w){
+ const b=Math.sin(TT*.13+(t.id||0))*.8,run=poseMove(P),ph=(P.ph||0)*2.2,lean=P.wind>0?2:P.stun?3:0;
+ const hip=[-1,-10+b],ch=[1,-23+b-lean],head=[7,-34+b-lean];
+ for(const s of [-1,1]){
+  const q=ph+(s>0?0:Math.PI),fx=s*2+Math.sin(q)*5*run,fy=-Math.max(0,Math.cos(q))*3*run;
+  const knee=[s*5+fx*.5,-5+fy*.5],footp=[s*4+fx,-1+fy];
+  L2([s*3,-10+b],knee,6,6,s,4,s>0?'#536875':'#344651',w);
+  pl(knee[0]-3,knee[1]-2,6,5,s>0?'#8a9da4':'#526773',w);
+  L2(knee,footp,5,5,-s,3,'#263743',w);pl(footp[0]-4,footp[1]-1,8,3,'#c1cbd0',w);
+ }
+ // rear turbine and angular torso
+ pl(-11,-25+b,7,13,'#273642',w);pl(-14,-23+b,4,8,'#536875',w);rc_(-13,-21+b,2,4,'#46d9ed');
+ ln(-9,-20+b,-3,-29+b-lean,8,'#263743',w);ln(-8,-21+b,-3,-29+b-lean,3,'#8a9da4',w);
+ pl(-8,-30+b-lean,17,15,'#526773',w);pl(-5,-28+b-lean,11,10,'#344651',w);
+ pl(-3,-27+b-lean,6,6,'#14232d',w);pl(-2,-26+b-lean,4,4,'#27b8d0',w);gl(0,-24+b-lean,'#52eaff',.55,w);
+ // shoulder fins
+ pl(-10,-31+b-lean,6,6,'#344651',w);pl(7,-31+b-lean,7,6,'#263743',w);
+ ln(-8,-31+b-lean,-13,-37+b-lean,3,'#a7b9bd',w);ln(10,-31+b-lean,15,-36+b-lean,3,'#a7b9bd',w);
+ // head, visor and antenna
+ pl(1,-41+b-lean,13,10,'#647982',w);pl(3,-39+b-lean,10,5,'#172630',w);rc_(4,-38+b-lean,7,2,P.low?'#ff3434':'#55e7f4');
+ ln(2,-40+b-lean,-2,-44+b-lean,2,'#d0d9dc',w);ln(11,-40+b-lean,15,-44+b-lean,2,'#d0d9dc',w);
+ // articulated arms ending in blades
+ for(const s of [-1,1]){const sh=[s*7,-29+b-lean],ang=aA(P,s<0?1.9:1.15,s<0?-.5:-1.7,.25),hand=hd(sh,ang,10);
+  L2(sh,hand,6,6,s,4,s<0?'#344651':'#536875',w);jt(hand[0],hand[1],'#d0d9dc',w);
+  ln(hand[0],hand[1],hand[0]+Math.cos(ang)*8,hand[1]+Math.sin(ang)*8,2,'#d5e1e4',w);
+  ln(hand[0]+Math.cos(ang)*5,hand[1]+Math.sin(ang)*5,hand[0]+Math.cos(ang)*10,hand[1]+Math.sin(ang)*10,1,'#55e7f4',w);
+ }
+ for(let i=0;i<3;i++)rc_(-2+i*2,-16+b,1,4,i===1?'#52eaff':'#a5b8bf');
+ if(P.wind>0&&!w){ln(-13,-34, -18,-39,2,'#ff4545');ln(15,-34,20,-39,2,'#ff4545')}
+}
+
+// 2) Gunner: heavy asymmetric siege unit with shoulder cannon, heat vents and exposed core.
+function gunner(t,P,w){
+ const b=Math.sin(TT*.09)*.6,run=poseMove(P),ph=(P.ph||0)*2.2,n=P.sn||P.wk||'',fire=n==='shot'||n==='burst'||n==='laser',kick=fire&&P.s>=0?Math.max(0,1-P.s)*3:0;
+ for(const s of [-1,1]){const q=ph+(s>0?0:Math.PI),fx=Math.sin(q)*2*run,hip=[s*7,-10+b],knee=[s*9+fx,-5],f=[s*10+fx,-1];L2(hip,knee,7,7,s,7,'#3a4850',w);pl(knee[0]-5,knee[1]-3,10,6,'#74848a',w);L2(knee,f,5,5,-s,6,'#26333b',w);pl(f[0]-6,f[1]-2,12,4,'#1b252c',w);rc_(f[0]-3,f[1]-1,7,1,'#b0bec2')}
+ // broad back frame + twin exhausts
+ pl(-16,-33+b,32,20,'#202b32',w);pl(-13,-31+b,26,16,'#526168',w);
+ for(const s of [-1,1]){pl(s*9-3,-42+b,6,12,'#29353c',w);rc_(s*9-2,-43+b,4,3,'#e76a32');rc_(s*9-1,-40+b,2,5,'#ffad48');}
+ // chest stack
+ pl(-15,-31+b,30,22,'#3b484e',w);pl(-11,-28+b,22,16,'#748187',w);pl(-8,-25+b,16,10,'#202b32',w);
+ pl(-5,-24+b,10,8,'#101a20',w);pl(-3,-22+b,6,5,P.low?'#ff3434':'#ff762f');gl(0,-20+b,P.low?'#ff3434':'#ff8a38',.85,w);
+ for(let s of [-1,1]){pl(s*12-3,-29+b,6,9,'#26343b',w);rc_(s*12-2,-27+b,4,2,'#d36b39');rc_(s*12-2,-23+b,4,2,'#d36b39')}
+ // head recessed in armored collar
+ pl(-9,-43+b,18,12,'#26333a',w);pl(-7,-41+b,14,8,'#69777c',w);pl(-5,-38+b,10,3,'#101a20',w);rc_(-4,-37+b,8,2,P.low?'#ff3434':'#ff5739');
+ // oversized right cannon with animated recoil
+ const sh=[9,-32+b],ang=n==='butt'?aA(P,.3,-1.2,.8):aA(P,.25,-.75,.2),end=hd(sh,ang,20-kick);
+ L2(sh,end,8,8,-1,8,'#66757b',w);pl(end[0]-5,end[1]-5,12,10,'#303c43',w);ln(end[0],end[1],end[0]+Math.cos(ang)*12,end[1]+Math.sin(ang)*12,7,'#9aa8ac',w);
+ ln(end[0]+Math.cos(ang)*8,end[1]+Math.sin(ang)*8,end[0]+Math.cos(ang)*13,end[1]+Math.sin(ang)*13,3,'#1b252c',w);
+ if(fire&&!w)gl(end[0]+Math.cos(ang)*14,end[1]+Math.sin(ang)*14,'#ffad48',.9,w);
+ const sh2=[-11,-31+b],hand=hd(sh2,1.5,13);L2(sh2,hand,7,7,1,7,'#526168',w);pl(hand[0]-5,hand[1]-3,9,7,'#303c43',w);
+ // layered knee guards, bolts and hazard stripes
+ for(let s of [-1,1]){rc_(s*8-3,-7,6,2,'#d16a39');rc_(s*8-2,-5,4,1,'#d8a16a')}
+ for(let x=-9;x<=9;x+=6)rc_(x,-14+b,2,2,'#aeb9bd');
+}
+
+// 3) Beast: quadruped predator with plated shoulders, long tail, horned skull and cyan fissures.
+function beast(t,P,w){
+ const run=poseMove(P),ph=(P.ph||0)*2.2,n=P.sn||P.wk||'',pounce=n==='pounce'||n==='wall',b=Math.sin(TT*.12)*1.2;
+ const hip=[-12,-13+b+(pounce?P.wind*3:0)],ch=[8,-18+b],head=[19,-25+b+(P.stun?3:0)];
+ // tail behind body
+ let tx=-18,ty=-15+b;for(let i=0;i<5;i++){const nx=tx-5,ny=ty+Math.sin(TT*.12-i*.7)*(2+run*2)+i*.5;ln(tx,ty,nx,ny,Math.max(1,5-i),'#33243e',w);ln(tx,ty-1,nx,ny-1,1,i%2?'#9b70ba':'#4bd9ec',w);tx=nx;ty=ny}
+ // four articulated legs, offset gait
+ for(let s of [-1,1])for(let z=0;z<2;z++){const x=(z?10:-12),q=ph+(s===z?0:Math.PI),stride=Math.sin(q)*6*run,lift=Math.max(0,Math.cos(q))*3*run,root=[x+(z?2:-2),-13+b+s*1],k=[x+stride*.55,-7-lift],f=[x+stride,-1-lift];L2(root,k,7,7,s,5,z?'#6b526f':'#3b2b48',w);pl(k[0]-4,k[1]-3,8,5,'#806a87',w);L2(k,f,6,6,-s,4,'#3a2b45',w);pl(f[0]-4,f[1]-2,9,4,'#1c1728',w);for(let c=0;c<3;c++)ln(f[0]+c*2-3,f[1]+1,f[0]+c*2-4,f[1]+4,1,'#d5c8d5',w)}
+ // long plated torso
+ ln(hip[0],hip[1],ch[0],ch[1],15,'#2c2039',w);pl(-11,-25+b,24,14,'#483451',w);pl(-7,-24+b,17,9,'#76557f',w);
+ pl(-5,-22+b,12,5,'#241a31',w);ln(-5,-21+b,2,-18+b,2,'#48d8ed',w);ln(1,-18+b,8,-20+b,2,'#48d8ed',w);
+ // dorsal armor plates and crystalline spines
+ for(let i=0;i<5;i++){const x=-10+i*5,y=-27+b-Math.sin(i*.6)*1;pl(x,y,4,5,i%2?'#594263':'#30243d',w);ln(x+1,y,x-1,y-5-(i%2)*2,2,i%2?'#b29bc0':'#4bd9ec',w)}
+ // shoulder armor and foreclaws
+ for(let s of [-1,1]){const sh=[ch[0]+s*4,ch[1]-3],el=[ch[0]+s*10,-12+b],hand=[ch[0]+s*14,-7+b];L2(sh,el,7,7,s,6,'#5b4265',w);pl(el[0]-4,el[1]-4,8,7,'#9a7ca4',w);L2(el,hand,5,5,-s,4,'#35263f',w);for(let k=0;k<3;k++)ln(hand[0]+s*k*2,hand[1],hand[0]+s*(k*2+2),hand[1]+4,1,'#d9cbd9',w)}
+ // skull, brow, horns and split jaw
+ pl(head[0]-7,head[1]-6,15,10,'#77617e',w);pl(head[0]-5,head[1]-3,11,5,'#251b30',w);rc_(head[0]+1,head[1]-2,4,2,P.low?'#ff3a45':'#4be9f3');
+ ln(head[0]-4,head[1]-5,head[0]-9,head[1]-12,3,'#c0afc6',w);ln(head[0]+4,head[1]-5,head[0]+9,head[1]-12,3,'#c0afc6',w);
+ ln(head[0]+2,head[1]+3,head[0]+8,head[1]+5+(P.wind>0?3:0),2,'#e4d8e5',w);ln(head[0]+7,head[1]+4,head[0]+10,head[1]+2,1,'#e4d8e5',w);
+}
+
+// 4) Drone: unmistakably airborne orb, twin side pods, rotating halo and hot exhaust.
+function drone(t,P,w){
+ const b=Math.sin(TT*.17+(t.flyPhase||0))*2,tilt=Math.sin(TT*.11+(t.flyPhase||0))*.3,cy=-20+b;
+ // thruster exhausts
+ for(let s of [-1,1]){const x=s*15;pl(x-4,cy+2,8,10,'#25343e',w);pl(x-3,cy+9,6,5,'#3c5965',w);if(!w){rc_(x-2,cy+13,4,3,'#ff6c35');rc_(x-1,cy+15,2,3,'#ffd36a')}}
+ // articulated side pods and blades
+ for(let s of [-1,1]){const root=[s*7,cy],el=[s*17,cy-7+Math.sin(TT*.3+s)*2],tip=[s*25,cy-2];L2(root,el,8,8,s,4,'#536b77',w);pl(el[0]-4,el[1]-4,8,8,'#2b3c46',w);L2(el,tip,6,6,-s,3,'#9eafb6',w);ln(tip[0],tip[1],tip[0]+s*5,tip[1]-7,2,'#d7e1e4',w);
+  pl(s*12-4,cy+4,8,7,'#263943',w);rc_(s*12-2,cy+6,4,2,P.wind>0?'#ff4141':'#ff8a43');}
+ // central layered shell
+ pl(-11,cy-10,22,20,'#202c35',w);pl(-8,cy-12,16,7,'#72858d',w);pl(-9,cy-5,18,12,'#435761',w);pl(-6,cy-3,12,7,'#14232c',w);
+ // rotating segmented halo
+ cx.save();cx.translate(0,cy);cx.rotate(tilt);cx.strokeStyle=w?'#fff':'#a8c3cc';cx.lineWidth=2;cx.beginPath();cx.ellipse(0,0,18,7,0,0,TAU);cx.stroke();cx.restore();
+ // sensor eye and concentric lens
+ pl(-5,cy-3,10,7,'#101b22',w);rc_(-3,cy-1,6,3,P.stun?'#777':'#ff3434');gl(0,cy,'#ff4545',.75,w);
+ // front sensor stalk
+ ln(0,cy-10,2,cy-16,2,'#a9bbc2',w);rc_(1,cy-18,3,3,'#ff6b43');
+}
+
+// 5) Raptor: broad angular wings, feather plates, hooked beak and taloned legs.
+function raptor(t,P,w){
+ const run=poseMove(P),ph=TT*.22+(t.flyPhase||0),n=P.sn||P.wk||'',dive=P.dive||n==='dive',flap=Math.sin(ph)*(P.stun?.2:1),cy=-21+Math.sin(TT*.14)*1.5;
+ // tail feathers
+ for(let i=0;i<4;i++){ln(-8-i*2,cy+3+i,-19-i*4,cy+8+i*2,3,i%2?'#4b3861':'#80649a',w);ln(-16-i*3,cy+7+i,-21-i*4,cy+9+i*2,1,'#4bdcf0',w)}
+ // wing silhouettes with layered feather ribs
+ for(let s of [-1,1]){const root=[s*5,cy-2],el=[s*(13+flap*2),cy-12+(dive?12:-flap*5)],tip=[s*(27+flap*3),cy-7+(dive?15:-flap*9)],rear=[s*19,cy+7];
+  cx.fillStyle=w?'#fff':'#49345f';cx.beginPath();cx.moveTo(...root);cx.lineTo(...el);cx.lineTo(...tip);cx.lineTo(...rear);cx.closePath();cx.fill();
+  ln(root[0],root[1],el[0],el[1],5,'#2c203f',w);ln(el[0],el[1],tip[0],tip[1],4,'#6d5287',w);ln(root[0],root[1],rear[0],rear[1],3,'#241b35',w);
+  for(let k=0;k<4;k++){const u=k/4,x=lp(root[0],tip[0],u),y=lp(root[1],tip[1],u);ln(x,y,x+s*5,y+7,2,k%2?'#8f74a7':'#4bdcf0',w)}
+ }
+ // compact body and chest armor
+ pl(-9,cy-9,19,17,'#302342',w);pl(-6,cy-7,13,12,'#684d7d',w);ln(-4,cy-4,3,cy+2,2,'#4bdcf0',w);ln(2,cy+2,7,cy-3,2,'#4bdcf0',w);
+ // neck, angular head, eye and hooked beak
+ ln(4,cy-6,12,cy-13,5,'#49345f',w);pl(8,cy-20,13,10,'#6d5682',w);pl(10,cy-17,9,4,'#21192f',w);rc_(13,cy-16,4,2,P.low?'#ff4545':'#50eaff');
+ ln(18,cy-13,26,cy-10,3,'#c9b9d3',w);ln(26,cy-10,23,cy-5,2,'#e5dce9',w);
+ // talons and wing-joints
+ for(let s of [-1,1]){const hip=[s*5,cy+5],k=[s*8,cy+11+Math.sin(ph+s)*run*2],f=[s*10,cy+17];L2(hip,k,6,6,s,3,'#49345f',w);L2(k,f,5,5,-s,3,'#9b83a9',w);for(let j=0;j<3;j++)ln(f[0]+s*j,f[1],f[0]+s*j+1,f[1]+4,1,'#e3d8e7',w)}
+}
+
+// Replace only regular enemy renderers; gameplay stats, scale and hitboxes remain untouched.
+Object.assign(R.DR,{bot:scout,gunner,beast,drone,raptor});
+
+// Keep existing boss silhouettes, but add a coherent detail pass to their bespoke rigs.
+const oldBoss={boss:R.DR.boss,forge:R.DR.forge,phantom:R.DR.phantom,frost:R.DR.frost,centaur:R.DR.centaur};
+function detail(k,t,P,w){
+ const low=P.low>.5,hot=low?'#ff3c42':null;
+ if(k==='boss'){
+  // shoulder-mounted floating armor and segmented chest shutter
+  for(const s of [-1,1]){pl(s*25-5,-42,10,15,'#26343d',w);pl(s*27-3,-40,6,10,'#71818a',w);rc_(s*27-1,-36,2,3,'#ff7440');ln(s*25,-44,s*31,-49,2,'#aab8bd',w)}
+  pl(-8,-34,16,2,'#101a20',w);pl(-5,-32,10,3,low?'#ff3c42':'#ff9b4a',w);gl(0,-29,low?'#ff3c42':'#ff9b4a',.6,w);
+ }else if(k==='forge'){
+  // chimney horns, furnace vents and layered anvil gauntlet
+  for(const s of [-1,1]){pl(s*12-3,-57,6,12,'#2b3036',w);rc_(s*12-2,-60,4,5,'#ff6b32');rc_(s*12-1,-62,2,3,'#ffd05a');ln(s*18,-39,s*24,-46,3,'#7b5140',w);rc_(s*18-1,-36,3,5,'#ff7a32')}
+  for(let i=0;i<4;i++)rc_(-7+i*5,-19,2,5,low?'#ff3b30':'#ff8b38');
+ }else if(k==='phantom'){
+  // long scarf ribbons and paired cyan edge highlights
+  for(let i=0;i<3;i++){const y=-39+i*4,x=-10-i*3+Math.sin(TT*.16+i)*3;ln(x,y,x-12-i*2,y+5+i*2,3,i===1?'#6ee7ff':'#46345f',w)}
+  for(const s of [-1,1]){ln(s*8,-28,s*13,-18,2,'#9a83b9',w);ln(s*13,-18,s*17,-13,1,'#6ee7ff',w)}
+ }else if(k==='frost'){
+  // crystalline crown, shoulder ice and fractured gauntlet edges
+  for(let i=-2;i<=2;i++){const x=i*6;ln(x,-47,x+i*2,-59-Math.abs(i)*2,3,'#cfeeff',w);ln(x+i*2,-59-Math.abs(i)*2,x+i*3,-64-Math.abs(i),1,'#fff',w)}
+  for(const s of [-1,1]){ln(s*22,-33,s*29,-46,4,'#9ad8ee',w);ln(s*29,-46,s*31,-51,2,'#e6fbff',w)}
+ }else if(k==='centaur'){
+  // layered cyan mane and red restraint cables
+  for(let i=0;i<5;i++)ln(-4-i*3,-47-i*2,-13-i*3,-37+i*2,2,i%2?'#9cf4ff':'#48d9f0',w);
+  ln(-20,-25,-28,-16,2,'#b51e35',w);ln(-28,-16,-35,-20,2,'#e23a4e',w);rc_(4,-32,3,8,low?'#ff3c42':'#a91f35');
+ }
+}
+for(const k of Object.keys(oldBoss))if(oldBoss[k])R.DR[k]=function(t,P,w){oldBoss[k](t,P,w);detail(k,t,P,w)};
 })();
-
 </script>
 
 </body></html>
