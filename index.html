@@ -499,18 +499,7 @@
      for(const f of G.fields){const px=S(f.x),py=T(f.y),r=f.r*Z*(.93+.07*Math.sin(TT*.2));cx.globalAlpha=.22;cx.fillStyle=f.col;cx.beginPath();cx.arc(px,py,r,0,6.283);cx.fill();cx.globalAlpha=.85;cx.strokeStyle=f.col;cx.lineWidth=1;cx.setLineDash([3,3]);cx.lineDashOffset=-TT*.3;cx.beginPath();cx.arc(px,py,r,0,6.283);cx.stroke();cx.setLineDash([]);cx.globalAlpha=1}
      for(const r of rings){const k=1-Math.pow(r.l/r.m,2);cx.globalAlpha=r.l/r.m;cx.strokeStyle=r.c;cx.lineWidth=2;cx.beginPath();cx.arc(S(r.x),T(r.y),r.mr*k*Z,0,6.283);cx.stroke()}cx.globalAlpha=1;
      for(const t of trails){cx.save();cx.translate(S(t.x),T(t.y)+7);cx.scale(t.fl,1);cx.globalAlpha=t.l/9*.45;cx.fillStyle=t.c;cx.fillRect(-4,-14,8,14);cx.fillRect(-3,-19,6,5);cx.fillRect(-8,-19,5,2);cx.restore()}cx.globalAlpha=1;
-     for(const c of PR)drawCrate(c);
-     if(G.foes&&G.mode!=='pvp'){
-       for(const ff of G.foes)if(!ff.dead)drawChar(ff,false);   // 적 먼저
-       for(const d of G.dth)if(!d.isP)drawDeath(d);              // 적 사망 연출
-       const pp=G.teams[0];if(!pp.dead)drawChar(pp,true);        // 플레이어를 마지막에
-       for(const d of G.dth)if(d.isP)drawDeath(d);               // 플레이어 사망 연출
-     }else{
-       // PVP / 단일 적: 상대(1번) → 플레이어(0번) 순서
-       [G.teams[1],G.teams[0]].forEach(t=>{if(t&&!t.dead)drawChar(t,t===G.teams[0])});
-       for(const d of G.dth)drawDeath(d);
-     }
-     chainFx();
+     for(const c of PR)drawCrate(c);if(G.foes&&G.mode!=='pvp'){const pp=G.teams[0];if(!pp.dead)drawChar(pp,true);for(const ff of G.foes)if(!ff.dead)drawChar(ff,false)}else G.teams.forEach((t,i)=>{if(!t.dead)drawChar(t,i===0)});for(const d of G.dth)drawDeath(d);chainFx();
      for(const f of G.fl)drawFlash(f);
      for(const q of G.pr){const px=S(q.x),py=T(q.y);for(let i=1;i<4;i++){cx.globalAlpha=.5/i;cx.fillStyle=q.col;cx.fillRect(Math.round(px-q.vx*Z*i*.8)-1,Math.round(py-q.vy*Z*i*.8)-1,3,3)}cx.globalAlpha=.4;cx.fillStyle=q.col;cx.fillRect(px-3,py-3,6,6);cx.globalAlpha=1;cx.fillRect(px-2,py-2,4,4);cx.fillStyle='#fff';cx.fillRect(px-1,py-1,2,2)}
      for(const q of parts){cx.globalAlpha=Math.min(1,q.l/10);cx.fillStyle=q.c;cx.fillRect(S(q.x),T(q.y)-Math.round(q.z*Z),q.s,q.s)}cx.globalAlpha=1;
@@ -1744,6 +1733,234 @@ const _rn=render;render=function(){const lz=G&&G.lz;if(lz)G.lz=[];try{_rn()}fina
  if(G&&!G.over){cx.save();try{drawTelegraphs();drawBeams(lz)}finally{cx.restore()}}};
 })();
 
+</script>
+
+
+
+<!-- ===== 추가 애드온: 의존성 순서대로 삽입 ===== -->
+
+<!-- 1. 적 도감 및 신규 보스 -->
+<script>
+// ===== VOLTIS ADDON : 적 도감 + 신규 보스 3종 (기존 코드 수정 없음, </body> 앞에 <script>로 삽입) =====
+(()=>{
+'use strict';
+const $d=id=>document.getElementById(id),TAU=6.2832;
+// ---------- 보스 데이터 ----------
+const NB={
+ forge:{n:'용광로 군주 · 이그니스',pk:'heat',wk:'blade_long',hp:1000,sc:1.5,hr:30,w:26,h:32,col:'#ff7043',spd:.8},
+ phantom:{n:'위상 암살자 · 에코',pk:'accelerate',wk:'blade_short',hp:800,sc:1.1,hr:14,w:12,h:16,col:'#6ee7ff',spd:1.6},
+ frost:{n:'빙결 거신 · 크리오스',pk:'cold',wk:'blade_long',hp:1200,sc:1.7,hr:34,w:28,h:36,col:'#9ad8ee',spd:.7}};
+for(const k in NB){KIND[k]={n:NB[k].n,wk:NB[k].wk,pk:NB[k].pk,hp:NB[k].hp};EN_TUNE[k]={hp:NB[k].hp,cd:k==='phantom'?40:60,wind:k==='phantom'?16:36}}
+const sched=(f,fn)=>{(G.q=G.q||[]).push({f:G.f+f,fn})};
+const fld=(x,y,r,l,dps,col)=>G.fields.push({x,y,r,l,dps,pull:0,own:1,col});
+const dirTo=(t,en)=>en.x>=t.x?1:-1;
+const slowBolt=(n=1)=>{for(let i=0;i<n;i++){const q=G.pr[G.pr.length-1-i];if(q)q.fx=[{type:'slow',pct:35,duration_frames:90}]}};
+// ---------- 공격 ----------
+const ATK={
+ forge(t,en,a){const d=dirTo(t,en);
+  if(a==='hammer'){mobStrike(t,en,26,130,90,110);const x=t.x+d*70,y=gndAt(t);boom(x,y,'#ff7043');ring(x,y,90,'#ffd54f');fld(x,y,70,150,6,'#ff7043');shake=Math.max(shake,9)}
+  else if(a==='meteor'){for(let i=-1;i<=1;i++){const x=Math.max(80,Math.min(AW-80,en.x+i*90)),y=gndAt({x,y:en.y});ring(x,y,60,'#ff3b3b');sched(45,()=>{boom(x,y,'#ff7043');fld(x,y,60,120,5,'#ff7043');const p=G.teams[0];if(Math.abs(p.x-x)<55&&Math.abs(p.y-y)<90)hit(t,p,20,[],-1.57);shake=Math.max(shake,6)})}}
+  else for(let i=-2;i<=2;i++)mobBolt(t,en,12,Math.atan2(en.y-t.y,en.x-t.x)+i*.15,9,14)},
+ phantom(t,en,a){const d=dirTo(t,en);
+  if(a==='blink'){for(let i=0;i<4;i++)trails.push({x:t.x,y:t.y,fl:d,c:'#6ee7ff',h:'#2a2440',l:14});
+   t.x=Math.max(60,Math.min(AW-60,en.x-(en.fd||d)*55));t.y=en.y;t.y=gndAt(t)-(t.chh||14);t.vx=t.vy=0;ring(t.x,t.y,40,'#6ee7ff');t.face=Math.atan2(en.y-t.y,en.x-t.x);
+   mobStrike(t,en,16,100,60,60);sched(10,()=>{if(t.dead)return;t.face=Math.atan2(en.y-t.y,en.x-t.x);mobStrike(t,en,14,100,60,50)})}
+  else if(a==='kunai'){for(let i=-2;i<=2;i++)mobBolt(t,en,8,Math.atan2(en.y-t.y,en.x-t.x)+i*.1,15,9)}
+  else{t.vx+=d*16;mobStrike(t,en,14,110,60,70)}},
+ frost(t,en,a){
+  if(a==='ring'){for(let i=0;i<14;i++)mobBolt(t,en,9,i*TAU/14,6,12);slowBolt(14);ring(t.x,t.y,120,'#9ad8ee')}
+  else if(a==='stomp'){mobStrike(t,en,24,150,100,90);if(Math.hypot(en.x-t.x,en.y-t.y)<170){en.slow=120;en.slowp=40}ring(t.x,gndAt(t),150,'#bff6ff');shake=Math.max(shake,8)}
+  else{const g=Math.atan2(en.y-t.y,en.x-t.x);for(let i=-1;i<=1;i++)mobBolt(t,en,14,g+i*.18,11,16);slowBolt(3)}}};
+const PICK={
+ forge:(d,r)=>d<150?(r<.6?'hammer':'fire'):(r<.45?'meteor':'fire'),
+ phantom:(d,r)=>d>200?(r<.5?'blink':'kunai'):(r<.5?'blink':r<.8?'rush':'kunai'),
+ frost:(d,r)=>d<170?(r<.6?'stomp':'ring'):(r<.5?'shard':'ring')};
+const RNG={forge:140,phantom:100,frost:160};
+const _man=mobAttackNow;mobAttackNow=function(t,en){if(!NB[t.kind])return _man(t,en);ATK[t.kind](t,en,t.mobAttack);mobFinish(t)};
+const _ai=mobAI;mobAI=function(t,en){if(!NB[t.kind])return _ai(t,en);const r=_ai(t,en);if(t.mobState!=='chase'||t.stun>0)return r;
+ const c=cur(t);if(!t._en&&c.hp<c.max*.5){t._en=1;t.aggr*=1.25;pop(t.x,t.y-70,'폭주!','#ff5252');ring(t.x,t.y,150,'#ff3b3b');shake=Math.max(shake,10)}
+ const dx=en.x-t.x,d=Math.hypot(dx,en.y-t.y);
+ if((t.mobCd||0)<=0&&d<520){mobWarn(t,en,PICK[t.kind](d,Math.random()),EN_TUNE[t.kind].wind);return[0,0]}
+ const ax=Math.abs(dx),want=RNG[t.kind];return[ax>want?Math.sign(dx)*NB[t.kind].spd:ax<want*.5?-Math.sign(dx)*.4:0,0]};
+// ---------- 생성 / 등장 ----------
+const _mk=mkEnemy;mkEnemy=function(w,mode){const t=_mk(w,mode);
+ if(mode==='endless'&&t.kind==='boss'&&w>=10){const kk=['boss','forge','phantom','frost'][(w/5-1)%4|0];if(kk!=='boss'){const B=NB[kk];t.kind=kk;t.chars[0]=mkChar(B.pk,B.wk);const c=t.chars[0];c.cn=B.n;c.max=c.hp=Math.round(B.hp*(1+.08*(w-1)));t.mobScale=B.sc;t.hr=B.hr;t.chw=B.w;t.chh=B.h;t.hitColor=B.col;t.spd=B.spd;t.mobPhase=1;t.mobCd=40}}return t};
+const _sw=spawnWave;spawnWave=function(){_sw();if(!G||!G.foes)return;const b=G.foes.find(f=>NB[f.kind]);if(b){G.foes=[b];G.teams[1]=b;pop(b.x,b.y-80,'⚠ BOSS : '+NB[b.kind].n,'#ff5252');ring(b.x,b.y,160,'#ff3b3b')}};
+// ---------- 그리기 ----------
+const _mb=mobBody;mobBody=function(t){const k=t.kind;if(!NB[k])return _mb(t);const w=t.hf>0,P=t.mobState==='telegraph',b=Math.sin(TT*.1),fl=.5+.5*Math.sin(TT*.3),ms=t.mobScale||1,lift=P?-10:0,
+ R=(x,y,a,h,c)=>{cx.fillStyle=w?'#fff':c;cx.fillRect(Math.round(x),Math.round(y+b),a,h)};
+ cx.save();cx.translate(0,((t.chh||14)*Z-7)/ms);
+ if(P){cx.globalAlpha=.22+.2*fl;cx.fillStyle='#ff2525';cx.fillRect(-26,-52,52,52);cx.globalAlpha=1}
+ if(k==='forge'){R(-14,-8,10,8,'#2a1a18');R(4,-8,10,8,'#2a1a18');R(-16,-34,32,28,'#5a2e24');R(-12,-30,24,20,'#3a1e1a');R(-5,-26,10,10,fl>.5?'#ff8a43':'#ff5722');R(-8,-44,16,10,'#7a4636');R(-5,-40,3,2,'#ffd54f');R(2,-40,3,2,'#ffd54f');R(8,-54,5,10,'#2a1a18');R(9,-58-(TT>>2)%4,3,4,'#ff7043');
+  R(16,-32,8,18,'#7a4636');pline(20,-24+lift,34,-50+lift,w?'#fff':'#8a5a2c',3);R(26,-60+lift,18,12,w?'#fff':'#9aa0aa')}
+ else if(k==='phantom'){cx.globalAlpha=.72+.2*fl;R(-4,-8,3,8,'#1a1530');R(1,-8,3,8,'#1a1530');R(-6,-26,12,18,'#2a2440');R(-9,-28,18,6,'#3b3360');R(-5,-38,10,10,'#1a1530');R(0,-34,4,2,'#6ee7ff');R(-14-(TT>>2)%3,-24,9,3,'#6ee7ff');pline(8,-20+lift/2,19,-26+lift,w?'#fff':'#cfe8ff',2);pline(-8,-20,-17,-14,w?'#fff':'#cfe8ff',2);cx.globalAlpha=1}
+ else{R(-18,-10,14,10,'#2a4a66');R(4,-10,14,10,'#2a4a66');R(-20,-42,40,34,'#3a6a8a');R(-16,-38,32,12,'#5a9ab8');R(-6,-30,12,12,fl>.5?'#bff6ff':'#7fe0ff');R(-9,-54,18,12,'#7ab8d0');R(-5,-49,3,2,'#fff');R(2,-49,3,2,'#fff');
+  R(-24,-52,5,14,'#cfeeff');R(19,-52,5,14,'#cfeeff');R(-22,-58,3,6,'#cfeeff');R(19,-58,3,6,'#cfeeff');R(-30,-30+lift,10,14,'#9ad8ee');R(20,-30+lift,10,14,'#9ad8ee')}
+ cx.restore()};
+// ---------- 스케줄러 + 도감 기록 ----------
+const DEX=[
+['bot','볼쳐 정찰형','근접 돌격형','낮게 숙인 사냥꾼형 정찰기. 대시·도약·기습으로 파고든다.','공격 전 붉은 경고가 뜬다. 그 순간 패링하면 큰 틈이 생긴다.'],
+['gunner','볼쳐 포격형','원거리 포격형','어깨 대포로 단발·삼연발과 레이저를 쏜다.','탄은 패링으로 되돌릴 수 있다. 붙으면 개머리판 공격을 주의.'],
+['beast','볼티스 변이체','돌진 야수','볼티스에 오염된 야수. 도약·벽 점프·발톱 연타를 쓴다.','체력 50% 이하에서 빨라진다. 도약 착지 직후를 노려라.'],
+['drone','포식 드론','공중 유닛','공중을 선회하며 급강하와 삼연사를 한다.','강하 직후 낮게 내려온다. 사슬로 붙잡아 내리꽂자.'],
+['raptor','맹금형 변이체','공중 유닛','돌풍으로 밀어내고 급강하한다. 체력이 낮아지면 지상 광폭화.','돌풍 거리 밖에서 사슬로 끌어내려라.'],
+['boss','철갑 수호자','보스','지휘소를 지키는 중장갑 병기. 단계마다 증원·코어 개방.','코어 개방 시 노출된 코어를 집중 공격.'],
+['forge','용광로 군주 · 이그니스','보스 (무한 웨이브 10·30…웨이브)','열기를 다루는 거신. 망치 충격파, 유성 낙하, 화염탄 부채꼴.','바닥의 불 장판을 피하고, 망치 내려치기 후 틈에 반격. 유성은 붉은 원 표시를 보고 이동.'],
+['phantom','위상 암살자 · 에코','보스 (15·35…웨이브)','잔상을 남기며 등 뒤로 순간이동하는 암살자.','등장 직전 링 이펙트를 보고 패링. 체력이 낮으면 폭주하니 짧게 치고 빠져라.'],
+['frost','빙결 거신 · 크리오스','보스 (20·40…웨이브)','얼음 파편과 전방위 링으로 이동 속도를 깎는 거신.','링은 점프로 넘기고, 둔화된 상태에서는 대시 무적을 활용.']];
+const load=()=>{try{return JSON.parse(localStorage.getItem('pda_dex')||'{}')}catch(e){return{}}};let D=load();
+const save=()=>{try{localStorage.setItem('pda_dex',JSON.stringify(D))}catch(e){}};
+const rec=(k,f)=>{const e=D[k]||(D[k]={seen:0,kill:0});if(f==='seen'&&!e.seen){e.seen=1;save();return true}if(f==='kill'){e.kill++;save()}return false};
+const _st=step;step=function(){_st();if(!G)return;
+ if(G.q){const n=G.f;G.q=G.q.filter(o=>{if(o.f<=n){if(!G.over)o.fn();return false}return true})}
+ if(G.mode==='pvp')return;for(const f of(G.foes||[G.teams[1]])){if(!f||!f.kind)continue;
+  if(!f.dead&&rec(f.kind,'seen')){const d=DEX.find(x=>x[0]===f.kind);G.pop.push({x:G.teams[0].x,y:G.teams[0].y-60,s:'📖 도감 등록: '+(d?d[1]:f.kind),c:'#ffd54f',l:90})}
+  if(f.dead&&!f._dx){f._dx=1;rec(f.kind,'kill')}}};
+// ---------- 도감 UI ----------
+const P=document.createElement('div');P.className='menuPanel hidden';P.id='dexPanel';
+P.innerHTML='<h2>📖 적 도감</h2><div class="menuGrid" id="dxGrid"></div><small id="dxInfo" style="min-height:70px;text-align:left;color:#e6e9f0">항목을 눌러 정보를 확인하세요. 처음 만난 적이 자동으로 기록됩니다.</small><div class="row"><button id="dxBack">돌아가기</button></div>';
+$d('menu').appendChild(P);
+function draw(){D=load();const g=$d('dxGrid');g.innerHTML='';let n=0;
+ for(const e of DEX){const s=D[e[0]]||{seen:0,kill:0},b=document.createElement('button');if(s.seen)n++;b.textContent=s.seen?e[1]+' ('+s.kill+'격파)':'🔒 ???';
+  b.onclick=()=>{$d('dxInfo').innerHTML=s.seen?'<b style="color:#ffd54f">'+e[1]+'</b> · '+e[2]+'<br>'+e[3]+'<br>💡 '+e[4]:'아직 만나지 못한 적입니다.'};g.appendChild(b)}
+ $d('dxInfo').textContent='수집 '+n+' / '+DEX.length+' · 항목을 눌러 정보를 확인하세요.'}
+const btn=document.createElement('button');btn.className='big';btn.id='dexBtn';btn.textContent='📖 적 도감';$d('settingsBtn').before(btn);
+btn.onclick=()=>{if(PROG<1)return;document.querySelectorAll('#menu .menuPanel').forEach(x=>x.classList.add('hidden'));P.classList.remove('hidden');draw()};
+$d('dxBack').onclick=()=>{P.classList.add('hidden');showPanel('mainPanel')};
+})();
+</script>
+
+<!-- 2. 보스 연출 및 스프라이트 미리보기 -->
+<script>
+// ===== VOLTIS ADDON 2 : 신규 보스 등장 컷신 · 사망 연출 · 도감 스프라이트 미리보기 =====
+// voltis_bestiary_bosses.js 바로 뒤에 <script>로 삽입
+(()=>{
+'use strict';
+const K={forge:['FLAME LORD','#ff7043'],phantom:['PHASE ASSASSIN','#6ee7ff'],frost:['CRYO COLOSSUS','#9ad8ee']};
+const isNB=t=>t&&K[t.kind],$d=id=>document.getElementById(id);
+const shards=(x,y,cs,n,sp)=>{for(let i=0;i<n;i++){const a=Math.random()*6.283,v=1+Math.random()*sp;parts.push({x,y,z:10,vx:Math.cos(a)*v*2,vy:Math.sin(a)*v,vz:1+Math.random()*3,l:44,m:44,c:cs[i%cs.length],s:2,g:.2})}};
+const rise=(x,y,c)=>parts.push({x:x+(Math.random()-.5)*30,y,z:8,vx:(Math.random()-.5)*.8,vy:0,vz:1+Math.random()*2,l:40,m:40,c,s:2,g:-.03});
+
+// ---------- 1) 등장 컷신 : 기존 보스 컷신(낙하 + WARNING) 재사용 ----------
+const _sw=spawnWave;spawnWave=function(){_sw();if(!G||!G.foes)return;const b=G.foes.find(isNB);if(b){b.y=-400;G.cine={type:'boss',t:0,b}}};
+const _cu=cineUpd;cineUpd=function(){const c=G.cine;_cu();if(!c||c.type!=='boss'||!isNB(c.b)||c.t!==60)return;
+ const b=c.b,col=K[b.kind][1],x=b.x,y=GY-14;
+ if(b.kind==='forge'){ring(x,y,200,'#ffd54f');for(let i=0;i<30;i++)rise(x,y,i%2?'#ff7043':'#ffd54f');shake=18}
+ else if(b.kind==='frost'){ring(x,y,200,'#fff');shards(x,y-10,['#cfeeff','#9ad8ee','#fff'],36,3);shake=18}
+ else{ring(x,y,120,'#fff');for(let i=0;i<5;i++)trails.push({x:x-i*18,y:y-14,fl:1,c:col,h:'#2a2440',l:16});shake=8}};
+const _rn=render;render=function(){const c=G&&G.cine,nb=c&&c.type==='boss'&&isNB(c.b),o=KIND.boss.n;if(nb)KIND.boss.n=KIND[c.b.kind].n;
+ try{_rn()}finally{KIND.boss.n=o}
+ if(nb&&c.t>=66)txt(K[c.b.kind][0],VW/2,VH/2+12,K[c.b.kind][1],'center',9);
+ if(!G)drawPV()};
+
+// ---------- 2) 사망 연출 ----------
+const _mb=mobBody;mobBody=function(t){if(t._hide)return;_mb(t)};
+const _post=post;post=function(){_post();if(!G||!G.dth)return;
+ for(const d of G.dth){const o=d.o;if(!isNB(o))continue;const k=o.kind,c=K[k][1],t=d.t;
+  if(!d._nb){d._nb=1;d.life=150;hs=Math.max(hs,12);shake=Math.max(shake,12)}
+  if(k==='forge'){if(t%3===0&&t<72)rise(d.x,d.y-10,t%2?'#ff7043':'#ffd54f');if(t%12===0&&t<72)boom(d.x+(Math.random()-.5)*50,d.y-20-Math.random()*30,['#ff7043','#ffd54f','#ff3b30'][t/12%3|0]);
+   if(t===72){o._hide=1;ring(d.x,d.y,200,'#fff');boom(d.x,d.y,'#ff5a2a');shards(d.x,d.y,['#ff7043','#ffd54f','#5a2e24'],34,4);shake=18}}
+  else if(k==='phantom'){if(t<72&&t%2===0)for(let i=0;i<2;i++)rise(d.x,d.y,i?'#6ee7ff':'#fff');if(t===40)ring(d.x,d.y,70,c);
+   if(t===72){o._hide=1;ring(d.x,d.y,160,'#fff');shards(d.x,d.y,['#6ee7ff','#fff'],30,3);shake=10}}
+  else{if(t===30||t===50)ring(d.x,d.y,90+t,'#bff6ff');if(t%8===0&&t<64)shards(d.x+(Math.random()-.5)*40,d.y-20,['#cfeeff'],4,1.5);
+   if(t===64){o._hide=1;ring(d.x,d.y,220,'#fff');ring(d.x,d.y,140,c);shards(d.x,d.y-10,['#cfeeff','#9ad8ee','#fff'],44,4.5);shake=18}}}};
+
+// ---------- 3) 도감 스프라이트 미리보기 ----------
+const ORDER=['bot','gunner','beast','drone','raptor','boss','forge','phantom','frost'],
+ PV={bot:[1,12],gunner:[1.18,14],beast:[1.32,15],drone:[.82,9,1],raptor:[1.28,16,1],boss:[1.4,36],forge:[1.5,32],phantom:[1.1,16],frost:[1.7,36]},
+ PK={bot:['accelerate','blade_short'],gunner:['heat','gun_single'],beast:['cold','blade_long'],drone:['accelerate','gun_auto'],raptor:['cold','blade_long'],boss:['heat','blade_long'],forge:['heat','blade_long'],phantom:['accelerate','blade_short'],frost:['cold','blade_long']};
+const P=$d('dexPanel'),pc=document.createElement('canvas');pc.width=pc.height=160;pc.style.cssText='width:160px;height:160px;align-self:center;image-rendering:pixelated;border:2px solid #53617e;background:#101522';
+const pv=pc.getContext('2d');pv.imageSmoothingEnabled=false;P.insertBefore(pc,$d('dxInfo'));
+let sel=null,fake={};
+$d('dxGrid').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=[...$d('dxGrid').children].indexOf(b);sel={kind:ORDER[i],seen:!b.textContent.startsWith('🔒')};fake={}});
+function mkFake(k){const[sc,h]=PV[k],[pk,wk]=PK[k];return{kind:k,hf:0,a:0,id:1,mobState:'chase',mobScale:sc,chh:h,chw:h,fly:!!PV[k][2],flyPhase:1,gr:true,stun:0,chars:[{hp:10,max:10,pk,wk,cd:{}}],_mv:0,ph:0}}
+function drawPV(){if(!sel||P.classList.contains('hidden')||(typeof G!=='undefined'&&G))return;
+ const k=sel.kind,S=Math.ceil(Math.max(56,66*PV[k][0])),x0=192-S/2,y0=160-S,fy=PV[k][2]?128:150;
+ const bak=cx.getImageData(x0,y0,S,S);cx.save();cx.fillStyle='#101522';cx.fillRect(x0,y0,S,S);
+ if(!sel.seen){cx.fillStyle='#53617e';cx.font='bold 40px monospace';cx.textAlign='center';cx.fillText('?',192,y0+S/2+14);cx.restore()}
+ else{cx.fillStyle='#2a3150';cx.fillRect(x0,150+7,S,2);const t=fake.kind===k?fake:(fake=mkFake(k)),ms=t.mobScale;
+  cx.translate(192,fy+7);cx.scale(ms,ms);mobBody(t);cx.restore()}
+ pv.clearRect(0,0,160,160);pv.drawImage(cv,x0,y0,S,S,0,0,160,160);cx.putImageData(bak,x0,y0)}
+})();
+</script>
+
+<!-- 3. 켄타우로스 보스 -->
+<script>
+// ===== VOLTIS ADDON 3 : 켄타우로스 보스 (제어 갑옷 실험체 · 에너지 창 / 에너지 활) =====
+// 1번(bestiary_bosses), 2번(boss_fx_preview) 뒤에 삽입. 테스트: 이 스크립트 앞에 window.CENTAUR_TEST=true 를 두면 5웨이브 보스가 켄타우로스로 바뀜
+(()=>{
+'use strict';
+const NAME='제어 갑옷 실험체 · 켄타우로스',CY='#5ad7ff',$d=id=>document.getElementById(id);
+KIND.centaur={n:NAME,wk:'spear',pk:'accelerate',hp:1100};EN_TUNE.centaur={hp:1100,cd:54,wind:28};
+const Q=(f,fn)=>(G.q=G.q||[]).push({f:G.f+f,fn});
+const arrows=n=>{for(let i=1;i<=n;i++){const q=G.pr[G.pr.length-i];if(q)q.col=CY}};
+const shards=(x,y,cs,n,sp)=>{for(let i=0;i<n;i++){const a=Math.random()*6.283,v=1+Math.random()*sp;parts.push({x,y,z:10,vx:Math.cos(a)*v*2,vy:Math.sin(a)*v,vz:1+Math.random()*3,l:44,m:44,c:cs[i%cs.length],s:2,g:.2})}};
+// ---------- 생성 / 등장 ----------
+const _mk=mkEnemy;mkEnemy=function(w,mode){const t=_mk(w,mode);
+ if(mode==='endless'&&t.kind==='boss'&&(window.CENTAUR_TEST||w%25===0)){t.kind='centaur';t.chars[0]=mkChar('accelerate','spear');const c=t.chars[0];c.cn=NAME;c.max=c.hp=Math.round(1100*(1+.08*(w-1)));t.mobScale=1.5;t.hr=30;t.chw=34;t.chh=26;t.hitColor=CY;t.spd=1;t.mobPhase=1;t.mobCd=40}return t};
+const _sw=spawnWave;spawnWave=function(){_sw();if(!G||!G.foes)return;const c=G.foes.find(f=>f.kind==='centaur');if(c){G.foes=[c];G.teams[1]=c;c.y=-400;G.cine={type:'boss',t:0,b:c}}};
+const _cu=cineUpd;cineUpd=function(){const c=G.cine;_cu();if(c&&c.type==='boss'&&c.b&&c.b.kind==='centaur'&&c.t===60){ring(c.b.x,GY-14,220,CY);ring(c.b.x,GY-14,120,'#fff');shards(c.b.x,GY-24,[CY,'#fff','#3b4552'],34,4);shake=18}};
+const _rn=render;render=function(){const c=G&&G.cine,nb=c&&c.type==='boss'&&c.b&&c.b.kind==='centaur',o=KIND.boss.n;if(nb)KIND.boss.n=NAME;
+ try{_rn()}finally{KIND.boss.n=o}
+ if(nb&&c.t>=66)txt('CENTAUR PROTOTYPE',VW/2,VH/2+12,CY,'center',9);
+ if(!G)pvDraw()};
+// ---------- AI / 공격 ----------
+const ATK=(t,en,a)=>{const d=en.x>=t.x?1:-1,ang=Math.atan2(en.y-t.y-8,en.x-t.x);
+ if(a==='lance'){t.vx+=d*18;mobStrike(t,en,28,190,70,120);ring(t.x,gndAt(t),60,CY)}
+ else if(a==='volley'){for(let i=-1;i<=1;i++)mobBolt(t,en,10,ang+i*.07,17,10);arrows(3)}
+ else if(a==='fan'){for(let i=-3;i<=3;i++)mobBolt(t,en,9,ang+i*.13,14,10);arrows(7)}
+ else if(a==='trample'){mobStrike(t,en,24,140,100,100);ring(t.x+d*40,gndAt(t),110,'#cfd8ee');shake=Math.max(shake,7)}
+ else for(let i=-2;i<=2;i++){const x=Math.max(80,Math.min(AW-80,en.x+i*70)),gy=gndAt({x,y:en.y});ring(x,gy,40,CY);
+  Q(38+Math.abs(i)*6,()=>{ring(x,gy,55,'#fff');shards(x,gy-10,[CY,'#fff'],8,2);const p=G.teams[0];if(Math.abs(p.x-x)<40&&Math.abs(p.y-gy)<110)hit(t,p,14,[],-1.57)})}};
+const WIND={lance:34,volley:24,fan:30,trample:28,rain:30};
+const _man=mobAttackNow;mobAttackNow=function(t,en){if(t.kind!=='centaur')return _man(t,en);ATK(t,en,t.mobAttack);mobFinish(t)};
+const _ai=mobAI;mobAI=function(t,en){if(t.kind!=='centaur')return _ai(t,en);const r=_ai(t,en);if(t.mobState!=='chase'||t.stun>0)return r;
+ const c=cur(t);if(!t._en&&c.hp<c.max*.5){t._en=1;t.aggr*=1.25;t.stun=50;pop(t.x,t.y-70,'제어 장치 과부하!','#ff5252');ring(t.x,t.y,150,'#ff3b30');shards(t.x,t.y-20,['#ff3b30',CY,'#fff'],24,3);shake=Math.max(shake,12);return[0,0]}
+ const dx=en.x-t.x,d=Math.abs(dx);
+ if((t.mobCd||0)<=0&&d<600){const r2=Math.random();let a;
+  if(d<170)a=r2<.4?'trample':r2<.8?'lance':'volley';else a=r2<.35?'lance':r2<.65?'rain':(t._en&&r2<.85)?'fan':'volley';
+  mobWarn(t,en,a,WIND[a]);return[0,0]}
+ return[d>260?Math.sign(dx)*1.1:d<150?-Math.sign(dx)*.9:0,0]};
+// ---------- 사망 연출 ----------
+const _post=post;post=function(){_post();if(!G||!G.dth)return;
+ for(const d of G.dth){const o=d.o;if(!o||o.kind!=='centaur')continue;const t=d.t;
+  if(!d._cn){d._cn=1;d.life=150;hs=Math.max(hs,12);shake=Math.max(shake,12)}
+  if(t<72&&t%3===0)parts.push({x:d.x+(Math.random()-.5)*50,y:d.y-10,z:12,vx:(Math.random()-.5)*2,vy:0,vz:1+Math.random()*2,l:30,m:30,c:t%2?CY:'#ff3b30',s:2,g:.05});
+  if(t%12===0&&t<72)boom(d.x+(Math.random()-.5)*60,d.y-20-Math.random()*30,t%24?CY:'#ff5a5a');
+  if(t===72){o._hide=1;ring(d.x,d.y,220,'#fff');boom(d.x,d.y,CY);shards(d.x,d.y,[CY,'#3b4552','#ff3b30','#fff'],44,4.5);shake=18}}};
+// ---------- 도감 기록 (별도 키라 기존 도감 데이터와 충돌 없음) ----------
+const ld=()=>{try{return JSON.parse(localStorage.getItem('pda_dex_centaur')||'{"seen":0,"kill":0}')}catch(e){return{seen:0,kill:0}}},sv=o=>{try{localStorage.setItem('pda_dex_centaur',JSON.stringify(o))}catch(e){}};
+const _st=step;step=function(){_st();if(!G||!G.foes)return;for(const f of G.foes)if(f.kind==='centaur'){const o=ld();
+ if(!f.dead&&!o.seen){o.seen=1;sv(o);G.pop.push({x:G.teams[0].x,y:G.teams[0].y-60,s:'📖 도감 등록: '+NAME,c:'#ffd54f',l:90})}
+ if(f.dead&&!f._dx){f._dx=1;o.kill++;sv(o)}}};
+// ---------- 그리기 ----------
+const _mb=mobBody;mobBody=function(t){if(t.kind!=='centaur')return _mb(t);
+ const w=t.hf>0,b=Math.sin(TT*.1),bl=(TT>>3)&1,tele=t.mobState==='telegraph',at=t.mobAttack||'',bow=tele&&/volley|fan|rain/.test(at),sp=tele&&/lance|trample/.test(at),
+  run=Math.min(1,(t._mv||0)*.7),ph=(t.ph||0)*2.2,rear=tele&&at==='trample'?7:0,
+  R=(x,y,a,h,c)=>{cx.fillStyle=w?'#fff':c;cx.fillRect(Math.round(x),Math.round(y+b*.6),a,h)};
+ cx.save();cx.translate(0,((t.chh||14)*Z-7)/(t.mobScale||1));
+ if(tele){cx.globalAlpha=.2+.15*Math.sin(TT*.5);cx.fillStyle='#ff2525';cx.fillRect(-36,-58,80,58);cx.globalAlpha=1}
+ for(const[x,s]of[[-22,0],[-16,3.1],[10,1.5],[16,4.6]]){const sw=Math.sin(ph+s)*4*run,lift=x>0?rear:0;R(x+sw,-12-lift,4,10,'#2a323b');R(x+sw-1,-2-lift,6,2,'#11171d')}
+ for(let i=0;i<4;i++)R(-32-i*3,-22+i+Math.sin(TT*.3+i)*1.5,4,2,i%2?CY:'#bff6ff');
+ R(-26,-26,44,15,'#3b4552');R(-24,-12,40,4,'#222a33');R(-22,-28,14,4,'#5a6b7a');R(0,-28,14,4,'#5a6b7a');R(-18,-22,6,5,'#7a6a8a');
+ R(-6,-34,10,7,'#1b222a');R(-2,-32,3,2,bl?'#ff3b30':'#5a1a16');R(-14,-30,2,5,CY);R(8,-30,2,5,CY);
+ R(14,-42,11,19,'#46525e');R(14,-43,11,3,bl?'#ff3b30':'#8e1424');R(16,-36,6,5,'#7a6a8a');R(12,-30,3,6,'#2a323b');
+ R(15,-53,9,9,'#8d9ca5');R(19,-50,6,2,CY);R(15,-56,3,4,'#46525e');
+ const hx=28,hy=-36;
+ if(bow){R(hx+4,hy-12,2,26,CY);R(hx+1,hy-12,4,2,'#fff');R(hx+1,hy+12,4,2,'#fff');cx.fillStyle=w?'#fff':'#bff6ff';cx.fillRect(hx-12,hy,18,1);R(hx-14,hy-1,3,3,'#fff')}
+ else{const L=sp?44:30,up=sp?-3:-20;pline(hx-6,hy+4,hx+L,hy+up,w?'#fff':'#3b4552',2);pline(hx,hy+3,hx+L,hy+up,w?'#fff':CY,1);R(hx+L-1,hy+up-3,6,5,'#fff');cx.globalAlpha=.3;cx.fillStyle=CY;cx.fillRect(hx+L-5,hy+up-5,12,9);cx.globalAlpha=1;R(hx-6,hy-4,10,3,'#46525e')}
+ if(t.stun>0)for(let i=0;i<4;i++)R(-14+i*10,-62-(i%2)*3+Math.sin(TT*.4+i)*2,2,2,'#ffd54f');
+ cx.restore()};
+// ---------- 도감 항목 / 스프라이트 미리보기 ----------
+let sel=null;const P=$d('dexPanel'),pc=P&&P.querySelector('canvas'),fake={kind:'centaur',hf:0,mobState:'chase',mobScale:1,chh:26,chw:34,stun:0,_mv:0,ph:0,chars:[{hp:9,max:9,cd:{}}],a:0,id:1};
+if(P){const grid=$d('dxGrid');grid.addEventListener('click',e=>{if(!e.target.closest('#dxCentaur'))sel=null},true);
+ $d('dexBtn').addEventListener('click',()=>{const o=ld(),b=document.createElement('button');b.id='dxCentaur';b.textContent=o.seen?NAME+' ('+o.kill+'격파)':'🔒 ???';
+  b.onclick=e=>{e.stopPropagation();sel={seen:!!o.seen};$d('dxInfo').innerHTML=o.seen?'<b style="color:#ffd54f">'+NAME+'</b> · 보스 (무한 웨이브 25·50…웨이브)<br>통제·제어 장치 갑옷에 갇힌 켄타우로스 실험체. 에너지 창 돌진, 에너지 활 연사와 화살비, 앞발 짓밟기를 쓴다. 체력 50% 이하에서 제어 장치가 과부하되어 잠시 멈춘다.<br>💡 거리를 두면 활을, 붙으면 창을 쓴다. 과부하로 멈춘 순간이 최대 기회. 화살비는 바닥의 푸른 원을 피할 것.':'아직 만나지 못한 적입니다.'};grid.appendChild(b)})}
+function pvDraw(){if(!sel||!pc||P.classList.contains('hidden')||G)return;const S=110,x0=137,y0=50,bak=cx.getImageData(x0,y0,S,S);cx.save();cx.fillStyle='#101522';cx.fillRect(x0,y0,S,S);
+ if(!sel.seen){cx.fillStyle='#53617e';cx.font='bold 40px monospace';cx.textAlign='center';cx.fillText('?',192,y0+S/2+14);cx.restore()}
+ else{cx.fillStyle='#2a3150';cx.fillRect(x0,157,S,2);cx.translate(188,152);cx.scale(1.3,1.3);mobBody(fake);cx.restore()}
+ const g=pc.getContext('2d');g.imageSmoothingEnabled=false;g.clearRect(0,0,160,160);g.drawImage(cv,x0,y0,S,S,0,0,160,160);cx.putImageData(bak,x0,y0)}
+})();
 </script>
 
 </body></html>
