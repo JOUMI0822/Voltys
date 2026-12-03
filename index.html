@@ -2002,4 +2002,73 @@ function pvDraw(){if(!sel||!pc||P.classList.contains('hidden')||G)return;const S
 })();
 </script>
 
+<script>
+/* VOLTIS FINAL CHARACTER REMAKE — player silhouette pass
+   Enemy and boss rigs are supplied by the existing REMAKE v2 DR system above.
+   This final pass replaces the old flat player sprite while preserving hitboxes,
+   weapon rendering, movement, damage flash, and all combat state. */
+drawHero=function(t,mv){
+ cx.save();cx.scale(.78,.78);
+ const A=COL[cur(t).pk],flash=t.hf>0,run=mv>.4&&!t.act,air=!t.gr,
+       ph=(t.ph||0)*2.2,step=run?Math.sin(ph)*2:0,
+       bob=air?-1:run?0:Math.sin(TT*.12)*.45,
+       sway=Math.sin(TT*.16),atk=!!(t.act&&t.act.began),guard=!!(t.parry&&t.parry.manual),
+       OUT='#0e131a',INK='#171d2b',DARK='#252d42',MID='#46536d',LITE='#8493ae',PALE='#c4d0df',
+       RED='#a92d43',RED2='#e04b58',CYAN='#55dff2',CYAN2='#b5f7ff';
+ const C=c=>flash?'#fff':t.rb?rc(c):c;
+ const px=(x,y,w,h,c)=>{cx.fillStyle=C(c);cx.fillRect(Math.round(x),Math.round(y+bob),Math.max(1,Math.round(w)),Math.max(1,Math.round(h)))};
+ const plate=(x,y,w,h,c,edge=OUT)=>{px(x-1,y-1,w+2,h+2,edge);px(x,y,w,h,c)};
+ const line=(x,y,X,Y,c,n=1)=>pline(Math.round(x),Math.round(y+bob),Math.round(X),Math.round(Y+bob),C(c),n);
+ const limb=(x,y,X,Y,w,c,hi)=>{line(x,y,X,Y,OUT,w+2);line(x,y,X,Y,c,w);if(hi)line(x-1,y-1,X-1,Y-1,hi,1)};
+ // Rear thruster pack and scarf tails
+ plate(-7,-19,14,9,INK);plate(-6,-18,3,6,MID);plate(3,-18,3,6,MID);
+ px(-8,-15,3,2,CYAN);px(5,-15,3,2,CYAN);
+ line(-5,-17,-11,-13,RED,2);line(-11,-13,-15,-9,RED2,2);line(4,-17,9,-14,RED,2);
+ // Legs: articulated greaves, knees, and broad pixel boots
+ const stride=run?step:air?1:0;
+ limb(-3,-8,-5+stride,-2,4,DARK,MID);limb(4,-8,5-stride,-2,4,MID,PALE);
+ plate(-8+stride,-5,6,4,MID);px(-7+stride,-4,3,1,PALE);plate(2-stride,-5,6,4,DARK);
+ plate(-9+stride,-2,8,3,INK);plate(2-stride,-2,8,3,INK);
+ px(-8+stride,-1,6,1,RED);px(3-stride,-1,6,1,CYAN);
+ // Waist and layered torso armor
+ plate(-6,-13,12,6,INK);plate(-5,-12,10,4,DARK);px(-4,-11,8,1,MID);
+ plate(-8,-22,16,10,DARK);plate(-7,-21,14,7,MID);
+ px(-6,-20,12,2,LITE);px(-6,-14,12,1,INK);
+ // Chest power cell, framed like a small mechanical window
+ plate(-3,-19,6,5,OUT);plate(-2,-18,4,3,'#16758a');px(-1,-18,2,2,CYAN2);px(1,-17,1,1,'#fff');
+ // Asymmetric shoulder plates and arm joints
+ plate(-10,-21,5,6,INK);plate(-9,-20,4,4,MID);px(-9,-20,2,1,PALE);
+ plate(5,-21,5,6,DARK);plate(6,-20,4,4,MID);px(7,-20,2,1,LITE);
+ const armL=atk?-2:guard?-3:run?step*.5:Math.sin(TT*.12)*.4,
+       armR=atk?3:guard?-1:run?-step*.5:Math.sin(TT*.12+1)*.4;
+ cx.save();cx.translate(-8,-18);cx.rotate(armL*.035);limb(0,0,-2,7,4,DARK,MID);plate(-5,5,6,4,INK);px(-4,6,3,1,PALE);cx.restore();
+ cx.save();cx.translate(8,-18);cx.rotate(armR*.035+(atk?-.16:0));limb(0,0,2,7,4,MID,PALE);plate(0,5,6,4,DARK);px(1,6,3,1,LITE);cx.restore();
+ // Neck and helmet: compact visor, brow ridge, side fins
+ plate(-3,-25,6,4,INK);plate(-6,-30,12,7,DARK);plate(-5,-29,10,5,MID);
+ px(-4,-29,8,1,PALE);plate(-4,-27,8,2,INK);px(-3,-27,6,1,CYAN);px(2,-27,2,1,CYAN2);
+ plate(-7,-28,2,4,INK);plate(5,-28,2,4,INK);px(-7,-29,2,1,RED);px(6,-29,2,1,RED2);
+ // Helmet crown and small crest
+ plate(-4,-32,8,3,INK);px(-3,-32,6,1,LITE);px(-1,-34,3,2,RED);px(-2,-33,2,1,RED2);
+ // Animated energy seams and attack-state accents
+ px(-6,-17,1,3,CYAN);px(5,-17,1,3,CYAN);px(-5,-12,2,1,PALE);
+ if(atk){line(7,-17,11,-20,CYAN,1);px(10,-21,2,2,CYAN2)}
+ if(guard){cx.globalAlpha=.85;cx.strokeStyle=C(CYAN);cx.lineWidth=1;cx.beginPath();cx.arc(0,-10,12,-1.05,1.05);cx.stroke();cx.globalAlpha=1;px(-1,-23,2,2,'#fff')}
+ if(air){px(-8,-3,2,1,CYAN);px(7,-3,2,1,CYAN)}
+ cx.restore();
+};
+
+/* Crisp pixel presentation for every rig: disable smoothing locally without
+   changing the game's global canvas settings or any hitbox/scale values. */
+(function(){
+ const _render=render;
+ render=function(){
+  const old=cx.imageSmoothingEnabled;
+  cx.imageSmoothingEnabled=false;
+  try{return _render.apply(this,arguments)}
+  finally{cx.imageSmoothingEnabled=old}
+ };
+})();
+
+</script>
+
 </body></html>
