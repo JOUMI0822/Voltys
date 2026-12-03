@@ -2199,4 +2199,729 @@ for(const k in SRC)R.DR[k]=mk(k);
 })();
 </script>
 
+
+<script>/* engine */
+/* engine.js — 적 파츠 리깅 엔진 (HTML5 Canvas, 의존성 없음)
+ *
+ * - 코드로 도트풍 임시 파츠를 생성하고, 본(bone) 계층으로 조립해 애니메이션한다.
+ * - 상태: idle / walk(기본) + attack(i) / hurt / death(오버라이드)
+ * - 파츠는 (key → 캔버스 + 앵커) 구조라서 실제 아트로 교체 가능:
+ *     Rig.setImage(def, 'torso', img, ax, ay)   // 파츠 한 개 교체
+ *     Rig.useAtlas(def, img, json)              // Rig.atlas()로 내보낸 규격의 시트 일괄 교체
+ * - 좌표계: 오른쪽이 +x, 아래가 +y, 발바닥이 y=0. 모든 리그는 "오른쪽을 본다".
+ *   게임에서 왼쪽을 보게 하려면 ctx.scale(-1,1) 로 뒤집어 그리면 된다.
+ * - 회전: 양수 = 시계방향. 아래로 뻗은 팔이 양수로 회전하면 뒤로, 음수면 앞으로 간다.
+ */
+(function (G) {
+'use strict';
+const PI = Math.PI;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const ease = t => t * t * (3 - 2 * t);
+const rnd = (a, b) => a + Math.random() * (b - a);
+const hexc = h => { h = h.replace('#', ''); return [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)]; };
+const mixc = (c, t, k) => c.map((v, i) => Math.round(v + (t[i] - v) * k));
+const ramp = h => { const b = hexc(h); return [mixc(b, [0, 0, 0], .72), mixc(b, [0, 0, 0], .4), b, mixc(b, [255, 255, 255], .5)]; };
+function kf(u, k) {
+  if (u <= k[0][0]) return k[0][1];
+  for (let i = 1; i < k.length; i++) {
+    if (u <= k[i][0]) { const a = k[i - 1], b = k[i]; return a[1] + (b[1] - a[1]) * ease((u - a[0]) / ((b[0] - a[0]) || 1)); }
+  }
+  return k[k.length - 1][1];
+}
+function hash(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
+
+/* ───────── 도트 파츠 생성기 ───────── */
+// 도형: r 사각(모서리 c 깎기) / e 타원 / p 다각형(flat 좌표) / t 테이퍼 캡슐(팔다리)
+const S = {
+  r: (x, y, w, h, c, p, o) => Object.assign({ k: 'r', x, y, w, h, c: c || 0, p }, o),
+  e: (x, y, w, h, p, o) => Object.assign({ k: 'e', x, y, w, h, p }, o),
+  p: (pts, p, o) => Object.assign({ k: 'p', pts, p }, o),
+  t: (x1, y1, x2, y2, r1, r2, p, o) => Object.assign({ k: 't', x1, y1, x2, y2, r1, r2, p }, o)
+};
+function inside(s) {
+  if (s.k === 'r') return (x, y) => { const dx = Math.min(x - s.x, s.x + s.w - x), dy = Math.min(y - s.y, s.y + s.h - y); return dx >= 0 && dy >= 0 && dx + dy >= s.c; };
+  if (s.k === 'e') { const cx = s.x + s.w / 2, cy = s.y + s.h / 2, rx = s.w / 2, ry = s.h / 2; return (x, y) => { const a = (x - cx) / rx, b = (y - cy) / ry; return a * a + b * b <= 1; }; }
+  if (s.k === 'p') {
+    const q = s.pts, n = q.length / 2;
+    return (x, y) => { let c = false; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = q[i * 2], yi = q[i * 2 + 1], xj = q[j * 2], yj = q[j * 2 + 1]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+  }
+  const { x1, y1, x2, y2, r1, r2 } = s, dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy || 1;
+  return (x, y) => { let u = ((x - x1) * dx + (y - y1) * dy) / l2; u = u < 0 ? 0 : u > 1 ? 1 : u; const px = x1 + dx * u, py = y1 + dy * u, r = r1 + (r2 - r1) * u; return (x - px) * (x - px) + (y - py) * (y - py) <= r * r; };
+}
+function paint(w, h, set, s, P) {
+  const f = inside(s), m = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) m[y * w + x] = f(x + .5, y + .5) ? 1 : 0;
+  const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h) ? 0 : m[y * w + x];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!m[y * w + x]) continue;
+    if (!at(x - 1, y) || !at(x + 1, y) || !at(x, y - 1) || !at(x, y + 1)) { set(x, y, P[0]); continue; }
+    let c = P[2];
+    if (!at(x - 2, y) || !at(x, y - 2) || !at(x - 1, y - 1)) c = P[3];
+    else if (!at(x + 2, y) || !at(x, y + 2) || !at(x + 1, y + 1)) c = P[1];
+    if (s.tex) { const q = hash(x, y); if (q < .16) c = P[1]; else if (q > .92) c = P[3]; }
+    set(x, y, c);
+  }
+}
+function colOf(pal, c) {
+  if (Array.isArray(c)) return c;
+  if (c[0] === '#') return hexc(c);
+  const a = c.split('.'), q = pal[a[0]];
+  if (!q) return [255, 0, 255];
+  return q[a[1] === undefined ? 2 : +a[1]];
+}
+function mkPal(def) { const o = {}; for (const n in def.pal) { const v = def.pal[n]; o[n] = Array.isArray(v) ? v.map(hexc) : ramp(v); } return o; }
+function buildPart(spec, pal) {
+  const w = spec.w, h = spec.h, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const cx = cv.getContext('2d'), im = cx.createImageData(w, h), d = im.data;
+  const set = (x, y, c, a) => { x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= w || y >= h) return; const i = (y * w + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = a === undefined ? 255 : a; };
+  for (const s of spec.s || []) paint(w, h, set, s, pal[s.p] || pal[Object.keys(pal)[0]]);
+  if (spec.d) {
+    const g = {
+      w, h,
+      px: (x, y, c, a) => set(x, y, colOf(pal, c), a),
+      rect: (x, y, rw, rh, c, a) => { const k = colOf(pal, c); for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) set(x + i, y + j, k, a); },
+      line: (x1, y1, x2, y2, c, a) => {
+        const k = colOf(pal, c); x1 = Math.round(x1); y1 = Math.round(y1); x2 = Math.round(x2); y2 = Math.round(y2);
+        const dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1), sx = x1 < x2 ? 1 : -1, sy = y1 < y2 ? 1 : -1; let er = dx - dy;
+        for (;;) { set(x1, y1, k, a); if (x1 === x2 && y1 === y2) break; const e2 = 2 * er; if (e2 > -dy) { er -= dy; x1 += sx; } if (e2 < dx) { er += dx; y1 += sy; } }
+      },
+      disc: (cx0, cy0, R, c, a) => { const k = colOf(pal, c); for (let j = Math.floor(cy0 - R); j <= cy0 + R; j++) for (let i = Math.floor(cx0 - R); i <= cx0 + R; i++) { const dx = i + .5 - cx0, dy = j + .5 - cy0; if (dx * dx + dy * dy <= R * R) set(i, j, k, a); } }
+    };
+    spec.d(g);
+  }
+  cx.putImageData(im, 0, 0);
+  return { cv, w, h, ax: spec.ax, ay: spec.ay };
+}
+function build(def) {
+  if (def._b) return def._b;
+  const pal = mkPal(def), b = { pal, parts: {}, proj: {} };
+  for (const k in def.parts) b.parts[k] = buildPart(def.parts[k], pal);
+  for (const k in def.proj || {}) b.proj[k] = buildPart(def.proj[k], pal);
+  def._b = b; return b;
+}
+function variant(pt, kind) {
+  const key = '_' + kind; if (pt[key]) return pt[key];
+  const cv = document.createElement('canvas'); cv.width = pt.w; cv.height = pt.h;
+  const c = cv.getContext('2d'); c.drawImage(pt.cv, 0, 0);
+  c.globalCompositeOperation = 'source-atop'; c.fillStyle = kind === 'w' ? '#ffffff' : 'rgba(8,10,24,.42)'; c.fillRect(0, 0, pt.w, pt.h);
+  pt[key] = cv; return cv;
+}
+
+/* ───────── 파티클 / 이펙트 ───────── */
+const FX = {
+  fire:  { c: ['#fff4b0', '#ffc040', '#ff7a20', '#c83a14'], vx: [-6, 6], vy: [-40, -16], life: [.3, .6], sz: [2, 1], g: -20 },
+  cfire: { c: ['#e8ffff', '#8cf0ff', '#38b8e8', '#1a6a9a'], vx: [-6, 6], vy: [-30, -10], life: [.3, .6], sz: [2, 1], g: -10 },
+  smoke: { c: ['#8a8a92', '#6d6d76', '#4d4d56'], vx: [-6, 6], vy: [-24, -10], life: [.8, 1.4], sz: [2, 5], g: 0 },
+  ember: { c: ['#ffd070', '#ff8a20', '#d03a10'], vx: [-16, 16], vy: [-50, -20], life: [.5, 1.1], sz: [1, 1], g: 30 },
+  spark: { c: ['#fff8c0', '#ffd040', '#ff9020'], vx: [-90, 90], vy: [-90, -10], life: [.2, .45], sz: [1, 1], g: 240 },
+  flash: { c: ['#ffffff', '#ffe070', '#ff9020'], vx: [0, 60], vy: [-20, 20], life: [.06, .15], sz: [3, 1], g: 0 },
+  ice:   { c: ['#ffffff', '#d6f0ff', '#8ecbff'], vx: [-12, 12], vy: [-10, 10], life: [.5, 1], sz: [2, 1], g: 6 },
+  shard: { c: ['#e8f8ff', '#a8dcff', '#5ea8e8'], vx: [-70, 70], vy: [-100, -20], life: [.4, .8], sz: [2, 1], g: 220 },
+  zap:   { c: ['#e8ffff', '#6af0ff', '#2aa8ff'], vx: [-40, 40], vy: [-40, 40], life: [.1, .25], sz: [1, 1], g: 0 },
+  zapP:  { c: ['#f0e0ff', '#a08cff', '#6040e0'], vx: [-40, 40], vy: [-40, 40], life: [.1, .25], sz: [1, 1], g: 0 },
+  dust:  { c: ['#cfc8b8', '#a89f90', '#7a7266'], vx: [-30, 30], vy: [-20, -4], life: [.4, .8], sz: [2, 3], g: 20 },
+  bone:  { c: ['#e8d8b0', '#c0a878', '#8a7650'], vx: [-50, 50], vy: [-80, -10], life: [.5, .9], sz: [1, 1], g: 220 },
+  glitch: { c: ['#c8ffff', '#7af0ff', '#406080'], vx: [-30, -5], vy: [-6, 6], life: [.2, .4], sz: [2, 1], g: 0, w: 3 }
+};
+
+/* ───────── 공격 프리셋 (키프레임 = 휴식 각도에 더하는 델타) ───────── */
+const STY = {
+  swing: s => ({ ['ua' + s]: [[0, 0], [.35, 2.4], [.5, -1.3], [.72, -1], [1, 0]], ['la' + s]: [[0, 0], [.35, .8], [.5, -.7], [.72, -.4], [1, 0]], ['h' + s]: [[0, 0], [.35, .5], [.5, -.6], [.72, -.3], [1, 0]], torso: [[0, 0], [.35, -.2], [.5, .3], [.75, .2], [1, 0]], _x: [[0, 0], [.35, -3], [.5, 6], [1, 0]] }),
+  slam: s => ({ ['ua' + s]: [[0, 0], [.4, 2.9], [.55, -.5], [.8, -.4], [1, 0]], ['la' + s]: [[0, 0], [.4, .5], [.55, -.2], [1, 0]], ['h' + s]: [[0, 0], [.4, .3], [.55, -.4], [1, 0]], torso: [[0, 0], [.4, -.35], [.55, .5], [.85, .35], [1, 0]], _x: [[0, 0], [.4, -4], [.55, 5], [1, 0]] }),
+  thrust: s => ({ ['ua' + s]: [[0, 0], [.3, .5], [.5, -1.3], [.72, -1.2], [1, 0]], ['la' + s]: [[0, 0], [.3, .4], [.5, -.3], [1, 0]], torso: [[0, 0], [.3, -.12], [.5, .22], [.75, .15], [1, 0]], _x: [[0, 0], [.3, -3], [.5, 8], [1, 0]] }),
+  shoot: s => ({ ['ua' + s]: [[0, 0], [.2, -.95], [.85, -.95], [1, 0]], ['la' + s]: [[0, 0], [.2, -.1], [.85, -.1], [1, 0]], torso: [[0, 0], [.2, .06], [.85, .06], [1, 0]] }),
+  bow: s => { const o = s === 'N' ? 'F' : 'N'; return { ['ua' + s]: [[0, 0], [.2, -1], [.85, -1], [1, 0]], ['la' + s]: [[0, 0], [.2, -.1], [.85, -.1], [1, 0]], ['ua' + o]: [[0, 0], [.2, -.9], [.85, -.9], [1, 0]], ['la' + o]: [[0, 0], [.2, .1], [.55, 1.7], [.62, -.1], [.85, -.1], [1, 0]] }; }
+};
+function resolve(a) {
+  const kk = {}, arms = a.arm === 'both' ? ['N', 'F'] : a.arm ? [a.arm] : [];
+  if (a.style) for (const s of arms) Object.assign(kk, STY[a.style](s));
+  Object.assign(kk, a.k || {});
+  return Object.assign({}, a, { dur: a.dur || 1, kk });
+}
+const mul = (p, c, s, lx, ly) => [p[0] * c + p[2] * s, p[1] * c + p[3] * s, -p[0] * s + p[2] * c, -p[1] * s + p[3] * c, p[0] * lx + p[2] * ly + p[4], p[1] * lx + p[3] * ly + p[5]];
+
+/* ───────── Actor ───────── */
+class Actor {
+  constructor(def) {
+    this.def = def; build(def);
+    this.bones = def.bones.map(b => ({ n: b.n, x: b.x, y: b.y, k: b.k || null, kk: b.k || null, z: b.z || 0, far: !!b.far, rot0: b.rot || 0, sw: b.sw || null, pi: -1, m: [1, 0, 0, 1, 0, 0] }));
+    this.idx = {}; this.bones.forEach((b, i) => { this.idx[b.n] = i; });
+    def.bones.forEach((b, i) => { this.bones[i].pi = b.p ? this.idx[b.p] : -1; });
+    this.order = this.bones.map((b, i) => i).filter(i => this.bones[i].k).sort((a, b) => this.bones[a].z - this.bones[b].z || a - b);
+    this.atks = (def.attacks || []).map(resolve);
+    this.base = 'idle'; this.over = null; this.t = 0; this.ot = 0; this.ou = 0; this.ai = 0; this.mv = 0; this.flash = 0;
+    this.ps = []; this.deb = []; this.acc = new Map(); this.done = false;
+    this.update(0);
+  }
+  play(s) { this.base = s; }
+  attack(i) { if (this.over === 'death' || !this.atks[i]) return false; this.ai = i; this.over = 'attack'; this.ot = 0; this.ou = 0; return true; }
+  hurt() { if (this.over === 'death') return; this.over = 'hurt'; this.ot = 0; this.ou = 0; }
+  die() {
+    if (this.over === 'death') return;
+    this.over = 'death'; this.ot = 0; this.done = false; this.deb = [];
+    let cx = 0, cy = 0, n = 0;
+    for (const i of this.order) { cx += this.bones[i].m[4]; cy += this.bones[i].m[5]; n++; }
+    cx /= n; cy /= n;
+    for (const i of this.order) {
+      const b = this.bones[i], m = b.m; let dx = m[4] - cx, dy = m[5] - cy - 8; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+      this.deb.push({ pt: this.def._b.parts[b.kk], far: b.far, z: b.z, x: m[4], y: m[5], rot: Math.atan2(m[1], m[0]), vx: dx * rnd(40, 120) + rnd(-20, 20), vy: -rnd(110, 200) + dy * 40, vr: rnd(-7, 7) });
+    }
+    const fx = this.def.deathFx || 'spark';
+    this.emit(fx, cx, cy, 22, {}); this.emit('smoke', cx, cy, 10, {}); this.emit('spark', cx, cy, 14, {});
+  }
+  revive() { this.over = null; this.deb = []; this.ps = []; this.flash = 0; this.done = false; }
+  setSkin(name) {
+    const sk = name && this.def.skins && this.def.skins[name];
+    this.bones.forEach(b => { b.kk = (sk && sk[b.n]) || b.k; });
+  }
+  loc(n, x, y) { const m = this.bones[this.idx[n]].m; return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
+
+  update(dt) {
+    this.t += dt;
+    if (this.over === 'death') { this.ot += dt; this.updDeb(dt); this.updPs(dt); return; }
+    const walking = this.base === 'walk' && !this.over;
+    this.mv += ((walking ? 1 : 0) - this.mv) * Math.min(1, dt * 8);
+    const pu = this.ou;
+    if (this.over === 'attack' || this.over === 'hurt') {
+      this.ot += dt;
+      const dur = this.over === 'attack' ? this.atks[this.ai].dur : .4;
+      this.ou = Math.min(1, this.ot / dur);
+    }
+    const P = this.pose();
+    this.mats(P);
+    if (this.over === 'attack') this.events(this.atks[this.ai], pu, this.ou, dt);
+    this.flash = this.over === 'hurt' ? clamp(1 - this.ou * 2.5, 0, 1) : 0;
+    if ((this.over === 'attack' || this.over === 'hurt') && this.ou >= 1) this.over = null;
+    this.emitters(dt);
+    this.updPs(dt);
+  }
+  pose() {
+    const D = this.def, g = D.gait || {}, t = this.t, w = this.mv, wi = 1 - w, type = g.type || 'biped';
+    const P = { r: {}, x: 0, y: 0, rr: 0 };
+    const has = n => this.idx[n] !== undefined;
+    const add = (n, v) => { if (v && has(n)) P.r[n] = (P.r[n] || 0) + v; };
+    const br = Math.sin(t * 2.4);
+    P.y += br * (type === 'fly' ? 2 : type === 'hover' ? 2.5 : .6);
+    add('torso', br * .02 * wi); add('head', -br * .03); add('uaN', br * .04 * wi); add('uaF', (br * .04 + .02) * wi); add('tail1', br * .05);
+    if (w > .01) {
+      const p = t * (g.speed || 6), A = (g.amp || .5) * w, sg = Math.sin(p);
+      const legs = l => { for (const [a, b, c, ph, s] of l) { const sn = Math.sin(p + ph), bend = Math.max(0, -Math.cos(p + ph)) * A * 1.7 * (s || 1); add(a, sn * A); add(b, bend); add(c, -(sn * A + bend) * .7); } };
+      if (type === 'biped') {
+        legs([['thN', 'shN', 'ftN', 0], ['thF', 'shF', 'ftF', PI]]);
+        add('uaN', -sg * A * .9); add('uaF', sg * A * .9); add('laN', -.15 * w); add('laF', -.15 * w); add('torso', .05 * w);
+        P.y -= Math.abs(Math.cos(p)) * (g.bob || 1.5) * w;
+      } else if (type === 'quad') {
+        legs([['fNu', 'fNl', 'fNh', 0, 1], ['fFu', 'fFl', 'fFh', PI, 1], ['hNu', 'hNl', 'hNh', PI, -1], ['hFu', 'hFl', 'hFh', 0, -1]]);
+        add('uaN', -sg * A * .4); add('uaF', sg * A * .4); add('head', Math.sin(p * 2) * .05 * w); add('torso', Math.sin(p * 2) * .03 * w);
+        P.y -= Math.abs(Math.cos(p)) * (g.bob || 1.5) * w; P.rr += Math.sin(p * 2) * .015 * w;
+      } else if (type === 'hover') P.rr += .14 * w;
+      else if (type === 'fly') P.rr += .1 * w;
+    }
+    if (type === 'fly') {
+      const fs = g.flap || 9, am = g.amp || .6, f = Math.sin(t * fs) * am, f2 = Math.sin(t * fs - .9) * am * .8;
+      add('wiN', f); add('woN', f2); add('wiF', f * .9); add('woF', f2 * .9); P.y += f * 4; add('tuN', -f * .1); add('tuF', -f * .1);
+    }
+    if (type === 'hover') { add('wN', Math.sin(t * 14) * .08); add('wF', Math.sin(t * 14 + 1) * .08); }
+    if (this.over === 'attack') {
+      const A = this.atks[this.ai], u = this.ou;
+      for (const n in A.kk) { const v = kf(u, A.kk[n]); if (n === '_x') P.x += v; else if (n === '_y') P.y += v; else if (n === '_r') P.rr += v; else add(n, v); }
+      if (A.shots) { let k = 0; for (const s of A.shots) if (u >= s) k += Math.exp(-(u - s) * 28); add('ua' + (A.arm === 'F' ? 'F' : 'N'), k * .1); add('torso', -k * .04); P.x -= k * 1.2; }
+    } else if (this.over === 'hurt') {
+      const k = Math.pow(1 - this.ou, 2);
+      add('torso', -.35 * k); add('head', -.3 * k); add('uaN', .5 * k); add('uaF', .5 * k); P.rr -= .1 * k; P.x -= 5 * k;
+    }
+    return P;
+  }
+  mats(P) {
+    const bs = this.bones, main = this.def.main;
+    for (let i = 0; i < bs.length; i++) {
+      const b = bs[i]; let r = b.rot0 + (P.r[b.n] || 0);
+      if (b.sw) r += b.sw[0] * Math.sin(this.t * b.sw[1] + b.sw[2]) * (1 + this.mv * .8);
+      let lx = b.x, ly = b.y;
+      if (b.n === main) { lx += P.x; ly += P.y; r += P.rr; }
+      b.m = mul(b.pi >= 0 ? bs[b.pi].m : [1, 0, 0, 1, 0, 0], Math.cos(r), Math.sin(r), lx, ly);
+    }
+  }
+  events(A, pu, u, dt) {
+    for (const e of A.ev || []) if (e.at > pu && e.at <= u) this.emitAt(e, e.n);
+    for (const c of A.cont || []) if (u >= c.a && u <= c.b) {
+      let a = (this.acc.get(c) || 0) + c.rate * dt;
+      while (a >= 1) { this.emitAt(c, 1); a -= 1; }
+      this.acc.set(c, a);
+    }
+  }
+  emitters(dt) {
+    for (const e of this.def.emit || []) {
+      if (e.on === 'move' && this.mv < .4) continue;
+      let a = (this.acc.get(e) || 0) + e.rate * dt;
+      while (a >= 1) { this.emitAt(e, 1); a -= 1; }
+      this.acc.set(e, a);
+    }
+  }
+  emitAt(e, n) {
+    const bi = this.idx[e.bone]; if (bi === undefined) return;
+    const m = this.bones[bi].m, lx = e.x || 0, ly = e.y || 0, x = m[0] * lx + m[2] * ly + m[4], y = m[1] * lx + m[3] * ly + m[5], o = Object.assign({}, e);
+    if (e.aim) { const a = e.axis === 'x' ? [m[0], m[1]] : [m[2], m[3]], l = Math.hypot(a[0], a[1]) || 1; o.ax = a[0] / l; o.ay = a[1] / l; }
+    if (e.proj) {
+      const pj = this.def._b.proj[e.proj]; if (!pj) return;
+      let vx = e.vx || 250, vy = e.vy || 0; if (o.ax !== undefined) { vx = o.ax * (e.vx || 250); vy = o.ay * (e.vx || 250); }
+      this.ps.push({ img: pj, x, y, vx, vy, g: e.g || 0, life: e.life || 1.2, max: e.life || 1.2, trail: e.trail || null });
+    } else this.emit(e.fx || e.kind, x, y, n || 1, o);
+  }
+  emit(kind, x, y, n, o) {
+    const k = FX[kind]; if (!k || this.ps.length > 700) return; o = o || {};
+    for (let i = 0; i < n; i++) {
+      let vx, vy;
+      if (o.ax !== undefined) { const s = rnd.apply(null, o.spd || [30, 90]); vx = o.ax * s - o.ay * rnd(-18, 18); vy = o.ay * s + o.ax * rnd(-18, 18); }
+      else { vx = rnd.apply(null, o.vx || k.vx); vy = rnd.apply(null, o.vy || k.vy); }
+      const l = rnd.apply(null, k.life);
+      this.ps.push({ x: x + rnd(-1.5, 1.5), y: y + rnd(-1.5, 1.5), vx, vy, life: l, max: l, c: k.c, s0: k.sz[0], s1: k.sz[1], g: k.g, w: k.w || 1 });
+    }
+  }
+  updPs(dt) {
+    const a = this.ps;
+    for (let i = a.length - 1; i >= 0; i--) {
+      const p = a[i]; p.life -= dt;
+      if (p.life <= 0 || Math.abs(p.x) > 700) { a.splice(i, 1); continue; }
+      p.vy += (p.g || 0) * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.trail && Math.random() < dt * 40) this.emit(p.trail, p.x, p.y, 1, { vx: [-10, 10], vy: [-10, 10] });
+    }
+  }
+  updDeb(dt) {
+    for (const d of this.deb) {
+      d.vy += 520 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.rot += d.vr * dt;
+      if (d.y > 0) { d.y = 0; d.vy *= -.35; d.vx *= .72; d.vr *= .6; if (Math.abs(d.vy) < 25) d.vy = 0; }
+      if (d.y >= 0) { d.vx *= Math.pow(.05, dt); d.vr *= Math.pow(.05, dt); }
+    }
+    if (this.ot > 2.6) this.done = true;
+  }
+  drawBones(ctx, flash) {
+    for (const i of this.order) {
+      const b = this.bones[i], pt = this.def._b.parts[b.kk]; if (!pt) continue;
+      ctx.save(); ctx.transform(b.m[0], b.m[1], b.m[2], b.m[3], b.m[4], b.m[5]);
+      ctx.drawImage(b.far ? variant(pt, 'd') : pt.cv, -pt.ax, -pt.ay);
+      if (flash > 0) { ctx.globalAlpha = flash; ctx.drawImage(variant(pt, 'w'), -pt.ax, -pt.ay); }
+      ctx.restore();
+    }
+  }
+  draw(ctx, o) {
+    o = o || {}; ctx.imageSmoothingEnabled = false;
+    if (this.over === 'death') {
+      const al = this.ot > 1.8 ? clamp(1 - (this.ot - 1.8) / .8, 0, 1) : 1;
+      for (const d of this.deb.slice().sort((a, b) => a.z - b.z)) {
+        ctx.save(); ctx.globalAlpha = al; ctx.translate(d.x, d.y); ctx.rotate(d.rot);
+        ctx.drawImage(d.far ? variant(d.pt, 'd') : d.pt.cv, -d.pt.ax, -d.pt.ay); ctx.restore();
+      }
+    } else {
+      if (this.def.trail && (this.mv > .4 || this.over === 'attack')) {
+        for (let k = 2; k >= 1; k--) { ctx.save(); ctx.translate(-k * 8, 0); ctx.globalAlpha = .3 / k; this.drawBones(ctx, 0); ctx.restore(); }
+      }
+      this.drawBones(ctx, this.flash);
+    }
+    for (const p of this.ps) {
+      if (p.img) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(p.vy, p.vx)); ctx.drawImage(p.img.cv, -p.img.ax, -p.img.ay); ctx.restore(); }
+      else {
+        const f = 1 - p.life / p.max; ctx.fillStyle = p.c[Math.min(p.c.length - 1, Math.floor(f * p.c.length))];
+        const s = Math.max(1, Math.round(p.s0 + (p.s1 - p.s0) * f)); ctx.fillRect(Math.round(p.x), Math.round(p.y), s * p.w, s);
+      }
+    }
+    if (o.bones && this.over !== 'death') {
+      ctx.lineWidth = .6;
+      for (const b of this.bones) {
+        const m = b.m; if (b.pi >= 0) { const q = this.bones[b.pi].m; ctx.strokeStyle = '#38e8ff'; ctx.beginPath(); ctx.moveTo(q[4], q[5]); ctx.lineTo(m[4], m[5]); ctx.stroke(); }
+        ctx.fillStyle = '#ff4060'; ctx.fillRect(m[4] - 1, m[5] - 1, 2, 2);
+      }
+    }
+  }
+}
+
+/* ───────── 아틀라스 입출력 / 파츠 교체 ───────── */
+function atlas(def) {
+  const b = build(def), keys = Object.keys(b.parts), W = 512, info = {};
+  let x = 1, y = 1, rh = 0;
+  for (const k of keys) { const p = b.parts[k]; if (x + p.w + 1 > W) { x = 1; y += rh + 1; rh = 0; } info[k] = { x, y, w: p.w, h: p.h, ax: p.ax, ay: p.ay }; x += p.w + 1; rh = Math.max(rh, p.h); }
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = y + rh + 1;
+  const c = cv.getContext('2d'); for (const k of keys) c.drawImage(b.parts[k].cv, info[k].x, info[k].y);
+  return { canvas: cv, json: info };
+}
+function useAtlas(def, img, info) {
+  const b = build(def);
+  for (const k in info) {
+    const i = info[k], cv = document.createElement('canvas'); cv.width = i.w; cv.height = i.h;
+    cv.getContext('2d').drawImage(img, i.x, i.y, i.w, i.h, 0, 0, i.w, i.h);
+    b.parts[k] = { cv, w: i.w, h: i.h, ax: i.ax, ay: i.ay };
+  }
+}
+function setImage(def, key, img, ax, ay) {
+  const b = build(def), old = b.parts[key] || {}, cv = document.createElement('canvas');
+  cv.width = img.width; cv.height = img.height; cv.getContext('2d').drawImage(img, 0, 0);
+  b.parts[key] = { cv, w: cv.width, h: cv.height, ax: ax !== undefined ? ax : old.ax || 0, ay: ay !== undefined ? ay : old.ay || 0 };
+}
+
+G.Rig = { S, FX, Actor, build, atlas, useAtlas, setImage, kf };
+})(window);
+
+</script>
+<script>/* enemies */
+/* enemies.js — 적 10종 정의 (임시 도트 파츠 + 본 구조 + 공격/이펙트)
+ *
+ * 파츠 규격:   parts[key] = { w, h, ax, ay, s:[도형], d:(g)=>장식 }
+ *              ax, ay = 관절(회전 중심) 위치. 실제 아트로 교체해도 같은 앵커를 쓰면 리그가 그대로 동작한다.
+ * 본 규격:     B(이름, 부모, x, y, 파츠키, z, {rot 휴식각, far:뒤쪽 팔다리(어둡게), sw:[진폭,속도,위상] 흔들림})
+ *              x,y 는 부모 관절 기준 오프셋. 부모는 반드시 자식보다 먼저 선언.
+ * 이름 규칙:   N=앞쪽(near), F=뒤쪽(far).  ua/la/h = 상박/하박/손,  th/sh/ft = 허벅지/정강이/발
+ *              네발: fNu fNl fNh (앞다리), hNu hNl hNh (뒷다리).  날개: wiN woN wiF woF
+ * 공격 규격:   attacks[i] = { name, style, arm, dur, k:{본:[[t,델타]..]}, ev:[순간 이벤트], cont:[지속 이벤트] }
+ *              style: swing | slam | thrust | shoot | bow    arm: 'N' | 'F' | 'both'
+ */
+(function (G) {
+'use strict';
+const { r, e, p, t } = G.Rig.S;
+const B = (n, pa, x, y, k, z, o) => Object.assign({ n, p: pa, x, y, k: k || null, z: z || 0 }, o || {});
+
+const limb = (len, r1, r2, pal, o) => { o = o || {}; const R = Math.ceil(Math.max(r1, r2)), W = R * 2 + 4, cx = W / 2, y0 = Math.ceil(r1) + 2; return { w: W, h: Math.ceil(len + r2) + y0 + 3, ax: cx, ay: y0, s: [t(cx, y0, cx, y0 + len, r1, r2, pal, o.t)].concat(o.s || []), d: o.d }; };
+const box = (w, h, c, pal, ax, ay, o) => { o = o || {}; return { w, h, ax, ay, s: [r(0, 0, w, h, c, pal, o.t)].concat(o.s || []), d: o.d }; };
+const ball = (R, pal, o) => { o = o || {}; return { w: R * 2 + 2, h: R * 2 + 2, ax: R + 1, ay: R + 1, s: [e(1, 1, R * 2, R * 2, pal, o.t)].concat(o.s || []), d: o.d }; };
+const foot = (w, h, pal, ax, ay, o) => { o = o || {}; return { w, h, ax, ay, s: [p([1, 0, ax + 4, 0, ax + 5, h * .5, w - 1, h * .55, w - 1, h - 1, 0, h - 1], pal)].concat(o.s || []), d: o.d }; };
+const legs2 = (h, x, l1, l2, th, sh, ft) => [
+  B('thN', h, x, 2, th, 1), B('shN', 'thN', 0, l1, sh, 1), B('ftN', 'shN', 0, l2, ft, 1),
+  B('thF', h, -x, 2, th, -3, { far: 1 }), B('shF', 'thF', 0, l1, sh, -3, { far: 1 }), B('ftF', 'shF', 0, l2, ft, -3, { far: 1 })];
+const arm = (s, par, x, y, k, L, rs, z) => {
+  const f = s === 'F', zz = z !== undefined ? z : (f ? -1 : 5), o = f ? { far: 1 } : {};
+  return [B('ua' + s, par, x, y, k[0], zz, Object.assign({ rot: rs[0] }, o)), B('la' + s, 'ua' + s, 0, L[0], k[1], zz, Object.assign({ rot: rs[1] }, o)), B('h' + s, 'la' + s, 0, L[1], k[2], zz, Object.assign({ rot: rs[2] }, o))];
+};
+const volley = (ts, bone, y, pj, spd) => ts.reduce((a, at) => a.concat([{ at, bone, x: 0, y, aim: 1, fx: 'flash', n: 5, spd: [40, 110] }, { at, bone, x: 0, y, aim: 1, proj: pj, vx: spd || 330, life: 1.2 }]), []);
+
+const STEEL = ['#10131c', '#2c3340', '#475165', '#76849b'];
+const DSTEEL = ['#0a0c12', '#1c2028', '#2d333f', '#4a5466'];
+
+/* 1. 철갑 수호자 (보스) — 전기톱 팔 + 집게 팔 */
+const guardian = {
+  id: 'guardian', name: '철갑 수호자', tag: '보스', main: 'hip', gait: { type: 'biped', speed: 5, amp: .42, bob: 1.5 },
+  pal: { steel: STEEL, dsteel: DSTEEL, tooth: ['#14161c', '#4a5262', '#8e9bb0', '#c8d2e0'], glow: '#ff8a1a', red: '#ff2a2a' },
+  parts: {
+    hip: box(28, 14, 3, 'steel', 14, 7),
+    torso: { w: 40, h: 38, ax: 20, ay: 34, s: [r(0, 0, 40, 38, 6, 'steel'), r(3, 3, 34, 13, 3, 'steel'), r(8, 23, 24, 12, 3, 'dsteel')], d: g => { g.disc(20, 19, 6, 'dsteel.0'); g.disc(20, 19, 4, 'glow'); g.disc(20, 19, 2, '#fff3b0'); g.line(4, 20, 12, 20, 'dsteel.0'); g.line(28, 20, 36, 20, 'dsteel.0'); g.px(6, 8, 'tooth.3'); g.px(33, 8, 'tooth.3'); } },
+    head: { w: 24, h: 28, ax: 12, ay: 24, s: [r(5, 0, 4, 10, 1, 'dsteel'), r(15, 0, 4, 10, 1, 'dsteel'), r(1, 8, 22, 17, 4, 'steel')], d: g => { g.rect(7, 14, 2, 2, 'red'); g.rect(15, 14, 2, 2, 'red'); g.rect(11, 19, 2, 2, 'red'); g.rect(7, 22, 10, 2, 'dsteel.0'); } },
+    ua: limb(15, 7, 6, 'steel', { s: [e(0, 0, 18, 13, 'steel')] }),
+    la: limb(13, 6, 5, 'steel'),
+    saw: { w: 18, h: 64, ax: 9, ay: 8, s: [r(0, 0, 18, 20, 3, 'steel'), r(5, 20, 8, 42, 2, 'tooth'), r(2, 2, 14, 4, 1, 'dsteel')], d: g => { for (let y = 22; y < 60; y += 3) { g.px(3, y, 'tooth.2'); g.px(4, y, 'tooth.3'); g.px(13, y, 'tooth.3'); g.px(14, y, 'tooth.2'); } g.line(9, 22, 9, 58, 'tooth.0'); g.disc(9, 10, 3, 'dsteel.0'); } },
+    clawBase: box(14, 14, 3, 'steel', 7, 3),
+    clawA: { w: 14, h: 24, ax: 4, ay: 3, s: [t(4, 3, 4, 13, 3, 2, 'tooth'), t(4, 13, 9, 21, 2, 1, 'tooth')] },
+    clawB: { w: 14, h: 24, ax: 10, ay: 3, s: [t(10, 3, 10, 13, 3, 2, 'tooth'), t(10, 13, 5, 21, 2, 1, 'tooth')] },
+    th: limb(18, 8, 7, 'steel'), sh: limb(18, 7, 6, 'steel', { s: [e(0, 0, 16, 10, 'dsteel')] }), ft: foot(24, 10, 'dsteel', 8, 2)
+  },
+  bones: [B('root', null, 0, 0), B('hip', 'root', 0, -46, 'hip', 0), B('torso', 'hip', 0, -3, 'torso', 2), B('head', 'torso', 3, -30, 'head', 3),
+    ...arm('N', 'torso', 6, -26, ['ua', 'la', null], [15, 13], [.1, -.65, 0]), B('wN', 'hN', 0, 0, 'saw', 6, { rot: -.4 }),
+    ...arm('F', 'torso', -5, -26, ['ua', 'la', 'clawBase'], [15, 12], [.12, -.3, -.5]),
+    B('clA', 'hF', 0, 10, 'clawA', -1, { far: 1, rot: .25 }), B('clB', 'hF', 0, 10, 'clawB', -1, { far: 1, rot: -.25 }),
+    ...legs2('hip', 5, 18, 18, 'th', 'sh', 'ft')],
+  attacks: [
+    { name: '전기톱', style: 'swing', arm: 'N', dur: 1, ev: [{ at: .5, bone: 'wN', x: 0, y: 52, fx: 'spark', n: 14, vx: [-20, 90], vy: [-100, -10] }], cont: [{ a: .3, b: .75, bone: 'wN', x: 0, y: 48, fx: 'spark', rate: 30, vx: [-30, 60], vy: [-60, 0] }] },
+    { name: '집게', style: 'thrust', arm: 'F', dur: 1, k: { clA: [[0, 0], [.3, -.8], [.5, -.9], [.6, .3], [1, 0]], clB: [[0, 0], [.3, .8], [.5, .9], [.6, -.3], [1, 0]] }, ev: [{ at: .6, bone: 'hF', x: 0, y: 25, fx: 'dust', n: 8 }] }],
+  emit: [{ bone: 'head', x: -5, y: -25, kind: 'fire', rate: 10 }, { bone: 'head', x: 5, y: -25, kind: 'fire', rate: 10 }, { bone: 'head', x: 0, y: -28, kind: 'smoke', rate: 6 }],
+  deathFx: 'spark'
+};
+
+/* 2. 켄타우로스 (보스) — 창 / 활, 불꽃 꼬리 */
+const centaur = {
+  id: 'centaur', name: '켄타우로스', tag: '보스', main: 'body', gait: { type: 'quad', speed: 6, amp: .5, bob: 1.5 },
+  pal: { steel: ['#0f1420', '#2a3242', '#465268', '#74839c'], dsteel: ['#080b12', '#181e2a', '#262e3e', '#3e4a60'], cyan: '#38e8ff', flame: ['#1a6a9a', '#38b8e8', '#8cf0ff', '#e8ffff'] },
+  parts: {
+    body: { w: 70, h: 34, ax: 35, ay: 17, s: [r(0, 2, 70, 30, 12, 'steel'), r(8, 6, 54, 8, 3, 'steel')], d: g => { g.disc(50, 18, 5, 'dsteel.0'); g.disc(50, 18, 3, 'cyan'); g.px(50, 18, '#ffffff'); g.line(10, 24, 36, 24, 'cyan'); g.line(14, 12, 30, 12, 'dsteel.0'); } },
+    torso: { w: 24, h: 36, ax: 12, ay: 32, s: [r(0, 0, 24, 36, 5, 'steel')], d: g => { g.line(6, 6, 12, 14, 'cyan'); g.line(12, 14, 18, 8, 'cyan'); g.line(12, 14, 12, 28, 'cyan'); } },
+    head: { w: 24, h: 28, ax: 12, ay: 22, s: [p([4, 10, 1, 0, 6, 0, 9, 9], 'dsteel'), p([20, 10, 23, 0, 18, 0, 15, 9], 'dsteel'), r(4, 7, 16, 16, 4, 'steel')], d: g => { g.rect(8, 13, 10, 2, 'cyan'); } },
+    ua: limb(13, 5, 4, 'steel'), la: limb(12, 4, 4, 'steel'), hand: ball(4, 'steel'),
+    spear: { w: 14, h: 100, ax: 7, ay: 24, s: [t(7, 2, 7, 80, 2, 2, 'dsteel'), p([7, 76, 2, 86, 7, 100, 12, 86], 'cyan'), r(3, 70, 8, 5, 1, 'steel')] },
+    bow: { w: 16, h: 50, ax: 8, ay: 25, s: [t(9, 2, 4, 25, 2, 2, 'steel'), t(4, 25, 9, 48, 2, 2, 'steel')], d: g => { g.line(9, 3, 9, 47, 'cyan'); } },
+    fu: limb(14, 5, 4, 'steel'), fl: limb(14, 4, 3, 'steel'), fh: box(9, 7, 2, 'dsteel', 4, 1),
+    hu: limb(15, 6, 5, 'steel'), hl: limb(14, 4, 3, 'steel'), hh: box(9, 7, 2, 'dsteel', 4, 1),
+    tail: { w: 28, h: 46, ax: 7, ay: 5, s: [t(7, 5, 10, 20, 4, 3, 'flame'), t(10, 20, 18, 40, 3, 1, 'flame')] }
+  },
+  proj: { arrow: { w: 20, h: 5, ax: 10, ay: 2, s: [t(1, 2.5, 15, 2.5, .6, .6, 'steel'), p([14, 0, 20, 2.5, 14, 5], 'cyan')], d: g => { g.px(1, 0, 'cyan'); g.px(1, 4, 'cyan'); g.px(2, 1, 'cyan'); } } },
+  bones: [B('root', null, 0, 0), B('body', 'root', 0, -42, 'body', 0), B('tail', 'body', -32, -8, 'tail', -5, { rot: .9, sw: [.22, 3.2, 0] }),
+    B('fFu', 'body', 17, 8, 'fu', -3, { far: 1 }), B('fFl', 'fFu', 0, 14, 'fl', -3, { far: 1 }), B('fFh', 'fFl', 0, 14, 'fh', -3, { far: 1 }),
+    B('hFu', 'body', -22, 8, 'hu', -3, { far: 1 }), B('hFl', 'hFu', 0, 15, 'hl', -3, { far: 1 }), B('hFh', 'hFl', 0, 14, 'hh', -3, { far: 1 }),
+    B('fNu', 'body', 24, 8, 'fu', 1), B('fNl', 'fNu', 0, 14, 'fl', 1), B('fNh', 'fNl', 0, 14, 'fh', 1),
+    B('hNu', 'body', -28, 8, 'hu', 1), B('hNl', 'hNu', 0, 15, 'hl', 1), B('hNh', 'hNl', 0, 14, 'hh', 1),
+    B('torso', 'body', 26, -8, 'torso', 2), B('head', 'torso', 3, -31, 'head', 3),
+    ...arm('F', 'torso', -3, -27, ['ua', 'la', 'hand'], [13, 12], [.15, -.4, 0]), ...arm('N', 'torso', 5, -27, ['ua', 'la', 'hand'], [13, 12], [.1, -.4, 0]),
+    B('wF', 'hF', 0, 0, 'bow', -1, { far: 1, rot: .1 }), B('wN', 'hN', 0, 0, 'spear', 6, { rot: -1.3 })],
+  attacks: [
+    { name: '창 찌르기', style: 'thrust', arm: 'N', dur: 1, k: { wN: [[0, 0], [.3, .4], [.5, -.2], [1, 0]], _x: [[0, 0], [.3, -4], [.5, 10], [1, 0]] }, ev: [{ at: .5, bone: 'wN', x: 0, y: 90, fx: 'zap', n: 12, vx: [0, 80], vy: [-40, 40] }] },
+    { name: '활 사격', style: 'bow', arm: 'F', dur: 1.4, ev: [{ at: .62, bone: 'wF', x: 0, y: 0, proj: 'arrow', vx: 300, life: 1.3, trail: 'zap' }, { at: .62, bone: 'wF', x: 0, y: 0, fx: 'zap', n: 6 }] }],
+  emit: [{ bone: 'tail', x: 0, y: 36, kind: 'cfire', rate: 16 }, { bone: 'tail', x: 0, y: 20, kind: 'cfire', rate: 10 }],
+  deathFx: 'zap'
+};
+
+/* 3. 크리오스 (보스) — 빙결 기계 고릴라 */
+const cryos = {
+  id: 'cryos', name: '크리오스', tag: '보스', main: 'hip', gait: { type: 'biped', speed: 4.5, amp: .4, bob: 2 },
+  pal: { fur: ['#140e0a', '#35261a', '#54402c', '#765c40'], skin: ['#1a1612', '#3c3630', '#5a524a', '#7a7066'], steel: ['#10151c', '#2e3744', '#4c5a6c', '#7e92a8'], ice: ['#2a5a88', '#6aaee0', '#b8e4ff', '#ffffff'], cyan: '#38e8ff', tusk: '#e8dcb8' },
+  parts: {
+    hip: { w: 36, h: 20, ax: 18, ay: 10, s: [e(0, 2, 36, 18, 'fur', { tex: 1 }), r(9, 0, 18, 10, 3, 'steel')] },
+    torso: { w: 52, h: 42, ax: 26, ay: 38, s: [e(0, 6, 52, 34, 'fur', { tex: 1 }), r(7, 2, 38, 26, 7, 'steel'), p([0, 10, 6, 0, 16, 4, 14, 16, 4, 18], 'ice'), p([52, 10, 46, 0, 36, 4, 38, 16, 48, 18], 'ice')], d: g => { g.rect(18, 8, 16, 4, 'ice.3'); g.rect(14, 16, 24, 3, 'ice.2'); g.disc(26, 24, 3, 'cyan'); g.line(12, 14, 12, 26, 'steel.0'); g.line(40, 14, 40, 26, 'steel.0'); } },
+    head: { w: 28, h: 28, ax: 12, ay: 24, s: [e(2, 2, 24, 24, 'fur', { tex: 1 }), e(8, 11, 18, 15, 'skin'), r(4, 6, 20, 6, 2, 'ice')], d: g => { g.rect(6, 8, 16, 2, 'cyan'); g.rect(20, 19, 1, 2, 'tusk'); g.rect(11, 19, 1, 2, 'tusk'); g.rect(14, 15, 3, 2, 'skin.0'); } },
+    ua: limb(17, 9, 8, 'fur', { t: { tex: 1 }, s: [p([7, 6, 11, 0, 15, 6], 'ice')] }),
+    la: limb(16, 8, 8, 'steel', { s: [p([2, 12, 8, 2, 14, 12], 'ice'), p([10, 18, 16, 6, 19, 18], 'ice')] }),
+    fist: box(18, 18, 4, 'steel', 9, 2, { s: [r(1, 10, 16, 6, 2, 'ice')] }),
+    th: limb(14, 9, 8, 'fur', { t: { tex: 1 } }), sh: limb(13, 8, 7, 'steel'), ft: foot(28, 11, 'skin', 9, 2)
+  },
+  bones: [B('root', null, 0, 0), B('hip', 'root', 0, -38, 'hip', 0), B('torso', 'hip', 2, -3, 'torso', 2, { rot: .14 }), B('head', 'torso', 10, -32, 'head', 3, { rot: .05 }),
+    ...arm('F', 'torso', -6, -28, ['ua', 'la', 'fist'], [17, 16], [.2, -.3, .1]), ...arm('N', 'torso', 8, -28, ['ua', 'la', 'fist'], [17, 16], [.15, -.4, .1]),
+    ...legs2('hip', 6, 14, 13, 'th', 'sh', 'ft')],
+  attacks: [
+    { name: '펀치', style: 'swing', arm: 'N', dur: .95, ev: [{ at: .5, bone: 'hN', x: 6, y: 12, fx: 'shard', n: 14 }, { at: .5, bone: 'hN', x: 6, y: 12, fx: 'ice', n: 10 }] },
+    { name: '빙결 강타', style: 'slam', arm: 'both', dur: 1.2, ev: [{ at: .55, bone: 'hN', x: 10, y: 28, fx: 'shard', n: 24 }, { at: .55, bone: 'hN', x: 6, y: 28, fx: 'ice', n: 16 }, { at: .55, bone: 'hF', x: 6, y: 28, fx: 'shard', n: 12 }] }],
+  emit: [{ bone: 'torso', x: 2, y: -12, kind: 'ice', rate: 7, vx: [-10, 10], vy: [-10, -2] }],
+  deathFx: 'shard'
+};
+
+/* 4. 드론 — 비행(호버), 미사일 */
+const drone = {
+  id: 'drone', name: '드론', tag: '일반', main: 'body', gait: { type: 'hover', speed: 6 },
+  pal: { steel: STEEL, dsteel: DSTEEL, red: '#ff3030', fire: '#ff9a20' },
+  parts: {
+    body: { w: 36, h: 36, ax: 18, ay: 18, s: [e(0, 0, 36, 36, 'steel')], d: g => { g.disc(12, 18, 7, '#06080c'); g.disc(25, 15, 5, '#06080c'); g.line(4, 26, 30, 28, 'dsteel.0'); g.px(28, 27, 'red'); } },
+    eye: ball(5, 'red'),
+    wing: { w: 42, h: 26, ax: 37, ay: 6, s: [p([42, 22, 12, 0, 2, 2, 28, 26], 'steel'), r(32, 2, 10, 9, 3, 'dsteel')] },
+    pod: { w: 24, h: 12, ax: 4, ay: 6, s: [r(0, 2, 22, 8, 2, 'steel'), r(15, 3, 9, 4, 1, 'dsteel')] },
+    ring: { w: 34, h: 12, ax: 17, ay: 6, s: [e(0, 0, 34, 12, 'steel'), e(5, 3, 24, 6, 'dsteel')] }
+  },
+  proj: { missile: { w: 16, h: 7, ax: 8, ay: 3, s: [r(2, 1, 12, 5, 2, 'steel'), p([12, 1, 16, 3.5, 12, 6], 'red'), p([0, 0, 3, 1, 3, 6, 0, 7], 'dsteel')] } },
+  bones: [B('root', null, 0, 0), B('body', 'root', 0, -52, 'body', 0), B('ring', 'body', 0, 22, 'ring', -1, { sw: [.05, 2, 0] }), B('eye', 'body', 9, -3, 'eye', 2),
+    B('wF', 'body', -3, -8, 'wing', -1, { far: 1, rot: -.2 }), B('wN', 'body', 2, -8, 'wing', 3, { rot: -.2 }),
+    B('podF', 'body', 8, 12, 'pod', -2, { far: 1, rot: .1 }), B('podN', 'body', 12, 10, 'pod', 4, { rot: .1 })],
+  attacks: [{
+    name: '미사일', dur: 1.1, k: { _x: [[0, 0], [.25, -4], [.3, -4], [1, 0]], podN: [[0, 0], [.25, -.15], [.45, .1], [1, 0]] },
+    ev: [.3, .55].reduce((a, at) => a.concat([{ at, bone: 'podN', x: 22, y: 0, axis: 'x', aim: 1, proj: 'missile', vx: 260, life: 1.4, trail: 'smoke' }, { at, bone: 'podN', x: 22, y: 0, axis: 'x', aim: 1, fx: 'flash', n: 5, spd: [30, 90] }]), [])
+  }],
+  emit: [{ bone: 'body', x: -20, y: 2, kind: 'fire', rate: 22, vx: [-70, -30], vy: [-6, 6], on: 'move' }, { bone: 'body', x: -20, y: 2, kind: 'fire', rate: 4, vx: [-40, -20], vy: [-3, 3] }],
+  deathFx: 'spark'
+};
+
+/* 5. 포격형 — 어깨 포 / 탄띠 */
+const gunner = {
+  id: 'gunner', name: '포격형', tag: '일반', main: 'hip', gait: { type: 'biped', speed: 6, amp: .5, bob: 1.5 },
+  pal: { steel: STEEL, dsteel: DSTEEL, orange: '#ff9a1a', brass: ['#2a1a08', '#6a4a18', '#b88a30', '#e8c060'], rope: ['#1a1612', '#3a342c', '#5a5244', '#7a705e'], bullet: ['#a02a08', '#ff7a20', '#ffc040', '#fff4b0'] },
+  parts: {
+    hip: box(24, 12, 3, 'steel', 12, 6),
+    torso: { w: 32, h: 30, ax: 16, ay: 26, s: [r(0, 0, 32, 30, 5, 'steel'), r(4, 18, 24, 10, 2, 'dsteel')], d: g => { for (let i = 0; i < 4; i++) { g.line(5 + i * 4, 22, 9 + i * 4, 16, 'orange'); g.line(21 + i * 3, 26, 25 + i * 3, 20, 'orange'); } } },
+    head: { w: 22, h: 24, ax: 11, ay: 20, s: [r(0, 0, 22, 22, 7, 'steel'), r(2, 9, 18, 7, 2, 'dsteel')], d: g => { g.rect(3, 11, 16, 3, 'orange'); g.rect(8, 18, 6, 2, 'dsteel.0'); } },
+    ua: limb(13, 6, 5, 'steel', { s: [e(0, 0, 14, 10, 'steel')] }), la: limb(11, 5, 5, 'steel'), fist: ball(5, 'steel'),
+    cannon: { w: 22, h: 70, ax: 11, ay: 10, s: [r(1, 2, 20, 16, 3, 'steel'), r(6, 18, 10, 46, 2, 'dsteel'), r(4, 60, 14, 8, 2, 'steel')], d: g => { g.rect(7, 6, 8, 3, 'orange'); g.line(11, 20, 11, 58, 'dsteel.0'); } },
+    pack: { w: 18, h: 28, ax: 14, ay: 6, s: [r(0, 0, 18, 28, 3, 'steel'), r(2, 20, 14, 6, 1, 'dsteel')], d: g => { for (let y = 4; y < 20; y += 3) g.rect(4, y, 3, 2, 'brass'); } },
+    belt: { w: 10, h: 30, ax: 5, ay: 2, s: [t(5, 2, 5, 26, 2, 2, 'rope')], d: g => { for (let y = 4; y < 28; y += 4) g.rect(3, y, 4, 2, 'brass.3'); } },
+    th: limb(14, 7, 6, 'steel'), sh: limb(14, 6, 5, 'steel'), ft: foot(24, 10, 'dsteel', 8, 2)
+  },
+  proj: { shell: { w: 9, h: 9, ax: 4, ay: 4, s: [e(0, 0, 9, 9, 'bullet')] } },
+  bones: [B('root', null, 0, 0), B('hip', 'root', 0, -38, 'hip', 0), B('torso', 'hip', 0, -3, 'torso', 2), B('head', 'torso', 2, -25, 'head', 3),
+    B('pack', 'torso', -14, -22, 'pack', -1), B('belt', 'pack', -2, 20, 'belt', -1, { sw: [.25, 4, 0] }),
+    ...arm('N', 'torso', 5, -22, ['ua', 'la', null], [13, 11], [.1, -.15, 0]), B('wN', 'hN', 0, 0, 'cannon', 6, { rot: -.15 }),
+    ...arm('F', 'torso', -4, -22, ['ua', 'la', 'fist'], [13, 11], [.3, -.4, 0]),
+    ...legs2('hip', 4, 14, 14, 'th', 'sh', 'ft')],
+  attacks: [{ name: '포격', style: 'shoot', arm: 'N', dur: 1.2, shots: [.3, .45, .6, .75], ev: volley([.3, .45, .6, .75], 'wN', 66, 'shell', 330) }],
+  deathFx: 'spark'
+};
+
+/* 6. 맹금 — 박쥐 막날개 + 번개 */
+const raptor = {
+  id: 'raptor', name: '맹금', tag: '일반', main: 'body', gait: { type: 'fly', speed: 5, flap: 9, amp: .6 },
+  pal: { fur: ['#1c110e', '#4a3028', '#6e4a3c', '#94705a'], mem: ['#241414', '#5a3a30', '#8a5e4c', '#b88a72'], beak: ['#1c1c1c', '#4a4a48', '#7a7a76', '#aeaea6'], talon: ['#2a1c0c', '#7a6030', '#b89850', '#e8d090'], cyan: '#38e8ff' },
+  parts: {
+    body: { w: 44, h: 30, ax: 22, ay: 15, s: [e(0, 0, 44, 30, 'fur', { tex: 1 })] },
+    head: { w: 30, h: 26, ax: 8, ay: 13, s: [e(0, 1, 20, 22, 'fur', { tex: 1 }), p([16, 8, 29, 14, 17, 19], 'beak')], d: g => { g.rect(10, 7, 3, 3, 'cyan'); g.px(18, 13, 'beak.0'); } },
+    jaw: { w: 16, h: 8, ax: 2, ay: 2, s: [p([0, 0, 14, 2, 10, 7, 1, 5], 'beak')] },
+    wi: { w: 30, h: 34, ax: 6, ay: 30, s: [p([0, 30, 6, 20, 10, 0, 20, 6, 30, 14, 26, 24, 14, 34], 'mem')], d: g => { g.line(6, 28, 14, 4, 'fur.0'); g.line(8, 26, 26, 16, 'fur.0'); } },
+    wo: { w: 36, h: 50, ax: 16, ay: 46, s: [p([10, 46, 4, 30, 10, 6, 16, 0, 22, 8, 30, 18, 34, 32, 26, 44], 'mem')], d: g => { g.line(12, 44, 16, 4, 'fur.0'); g.line(14, 42, 30, 22, 'fur.0'); } },
+    tu: limb(11, 5, 4, 'fur', { t: { tex: 1 } }), ts: limb(10, 3, 2, 'talon'),
+    tf: { w: 18, h: 12, ax: 5, ay: 2, s: [p([0, 0, 6, 0, 8, 4, 16, 10, 10, 11, 7, 7, 2, 11, 0, 6], 'talon')] },
+    tail: { w: 26, h: 16, ax: 24, ay: 8, s: [p([24, 3, 0, 0, 4, 8, 0, 16, 24, 13], 'fur')] }
+  },
+  bones: [B('root', null, 0, 0), B('body', 'root', 0, -62, 'body', 0), B('tail', 'body', -20, 2, 'tail', -1, { rot: -.1, sw: [.12, 3, 0] }),
+    B('head', 'body', 20, -6, 'head', 3, { rot: .1 }), B('jaw', 'head', 6, 12, 'jaw', 3.5),
+    B('wiF', 'body', -4, -10, 'wi', -2, { far: 1, rot: .3 }), B('woF', 'wiF', 0, -26, 'wo', -2, { far: 1 }),
+    B('tuF', 'body', -6, 10, 'tu', -1, { far: 1, rot: .2, sw: [.06, 2, 1] }), B('tsF', 'tuF', 0, 11, 'ts', -1, { far: 1 }), B('tfF', 'tsF', 0, 10, 'tf', -1, { far: 1 }),
+    B('tuN', 'body', 2, 10, 'tu', 2, { rot: .1, sw: [.06, 2, 0] }), B('tsN', 'tuN', 0, 11, 'ts', 2), B('tfN', 'tsN', 0, 10, 'tf', 2),
+    B('wiN', 'body', 2, -10, 'wi', 4, { rot: .3 }), B('woN', 'wiN', 0, -26, 'wo', 4)],
+  attacks: [
+    { name: '급강하', dur: 1.1, k: { _x: [[0, 0], [.3, -8], [.55, 26], [1, 0]], _y: [[0, 0], [.3, -12], [.55, 14], [1, 0]], _r: [[0, 0], [.3, -.5], [.55, .8], [1, 0]], tuN: [[0, 0], [.4, .5], [.55, -1.1], [1, 0]], tuF: [[0, 0], [.4, .5], [.55, -1.1], [1, 0]], jaw: [[0, 0], [.3, .5], [.55, .8], [1, 0]] }, ev: [{ at: .55, bone: 'tfN', x: 8, y: 6, fx: 'zap', n: 14, vx: [-20, 90], vy: [-40, 40] }] },
+    { name: '번개 울음', dur: 1.3, k: { jaw: [[0, 0], [.25, .9], [.8, .9], [1, 0]], head: [[0, 0], [.25, -.35], [.8, -.35], [1, 0]], _y: [[0, 0], [.3, -6], [.8, -6], [1, 0]] }, ev: [{ at: .4, bone: 'woN', x: 0, y: -30, fx: 'zap', n: 18, vx: [-80, 80], vy: [-80, 80] }, { at: .55, bone: 'woF', x: 0, y: -30, fx: 'zap', n: 18, vx: [-80, 80], vy: [-80, 80] }, { at: .7, bone: 'head', x: 14, y: 4, fx: 'zap', n: 12, vx: [0, 90], vy: [-40, 40] }] }],
+  emit: [{ bone: 'woN', x: 4, y: -28, kind: 'zap', rate: 6 }, { bone: 'woF', x: 4, y: -28, kind: 'zap', rate: 4 }],
+  deathFx: 'zap'
+};
+
+/* 7. 이그니스 (보스) — 용암 골렘, 망치 / 화염 방사 */
+const ignis = {
+  id: 'ignis', name: '이그니스', tag: '보스', main: 'hip', gait: { type: 'biped', speed: 4.2, amp: .38, bob: 2 },
+  pal: { rock: ['#1a1210', '#3a2a26', '#5a463e', '#84685a'], steel: ['#14120f', '#3a3834', '#585550', '#86837c'], lava: '#ff8a1a', lava2: '#ffd040' },
+  parts: {
+    hip: { w: 34, h: 16, ax: 17, ay: 8, s: [r(0, 0, 34, 16, 3, 'rock', { tex: 1 })], d: g => { g.line(6, 8, 28, 8, 'lava'); } },
+    torso: { w: 52, h: 44, ax: 26, ay: 40, s: [e(0, 0, 52, 44, 'rock', { tex: 1 })], d: g => { g.line(8, 10, 20, 18, 'lava'); g.line(20, 18, 26, 10, 'lava'); g.line(20, 18, 22, 34, 'lava'); g.line(32, 16, 44, 12, 'lava'); g.line(26, 24, 40, 30, 'lava'); g.disc(26, 22, 3, 'lava2'); } },
+    head: { w: 40, h: 34, ax: 20, ay: 28, s: [t(8, 14, 3, 2, 3, 1, 'steel'), t(32, 14, 37, 2, 3, 1, 'steel'), r(8, 10, 24, 20, 4, 'steel')], d: g => { g.rect(12, 18, 4, 2, 'lava2'); g.rect(24, 18, 4, 2, 'lava2'); g.rect(13, 25, 14, 3, 'steel.0'); } },
+    ua: limb(17, 9, 8, 'rock', { t: { tex: 1 }, s: [e(0, 2, 22, 14, 'steel'), p([8, 5, 11, 0, 14, 5], 'steel')] }),
+    la: limb(16, 8, 7, 'rock', { t: { tex: 1 }, d: g => { g.line(10, 14, 10, 28, 'lava'); } }),
+    fist: box(20, 20, 4, 'rock', 10, 3, { t: { tex: 1 }, d: g => { g.line(5, 12, 15, 12, 'lava'); } }),
+    hammer: { w: 38, h: 104, ax: 19, ay: 14, s: [t(19, 10, 19, 90, 2, 2, 'steel'), r(2, 66, 34, 32, 4, 'rock'), r(0, 70, 4, 24, 1, 'steel'), r(34, 70, 4, 24, 1, 'steel')], d: g => { g.line(6, 72, 32, 94, 'lava'); g.line(32, 72, 6, 94, 'lava'); } },
+    pipe: { w: 12, h: 22, ax: 6, ay: 20, s: [t(6, 20, 6, 4, 3, 3, 'steel')] },
+    th: limb(19, 10, 9, 'rock', { t: { tex: 1 }, d: g => { g.line(12, 14, 12, 28, 'lava'); } }), sh: limb(18, 9, 8, 'rock', { t: { tex: 1 } }), ft: foot(30, 12, 'rock', 10, 2, { })
+  },
+  bones: [B('root', null, 0, 0), B('hip', 'root', 0, -49, 'hip', 0), B('torso', 'hip', 0, -3, 'torso', 2), B('head', 'torso', 0, -38, 'head', 3),
+    B('pipe', 'torso', -18, -30, 'pipe', -1, { rot: -.35, sw: [.04, 2, 0] }),
+    ...arm('F', 'torso', -12, -32, ['ua', 'la', 'fist'], [17, 16], [-.12, -.15, 0]), ...arm('N', 'torso', 12, -32, ['ua', 'la', 'fist'], [17, 16], [.12, -.15, 0]),
+    B('wN', 'hN', 0, 6, 'hammer', 6, { rot: -.2 }),
+    ...legs2('hip', 7, 19, 18, 'th', 'sh', 'ft')],
+  attacks: [
+    { name: '망치 강타', style: 'slam', arm: 'both', dur: 1.3, ev: [{ at: .55, bone: 'wN', x: 0, y: 92, fx: 'ember', n: 26, vx: [-120, 120], vy: [-140, -20] }, { at: .55, bone: 'wN', x: 0, y: 92, fx: 'dust', n: 14, vx: [-80, 80] }, { at: .55, bone: 'wN', x: 0, y: 92, fx: 'spark', n: 14 }] },
+    { name: '화염 방사', style: 'shoot', arm: 'F', dur: 1.5, cont: [{ a: .2, b: .9, bone: 'hF', x: 0, y: 14, aim: 1, fx: 'fire', rate: 90, spd: [70, 140] }, { a: .2, b: .9, bone: 'hF', x: 0, y: 14, aim: 1, fx: 'ember', rate: 20, spd: [60, 130] }] }],
+  emit: [{ bone: 'torso', x: 0, y: -12, kind: 'ember', rate: 5 }, { bone: 'pipe', x: 0, y: -18, kind: 'smoke', rate: 6 }, { bone: 'pipe', x: 0, y: -18, kind: 'fire', rate: 8 }],
+  deathFx: 'ember'
+};
+
+/* 8. 정찰형 — 소형 발톱 로봇 */
+const scout = {
+  id: 'scout', name: '정찰형', tag: '일반', main: 'hip', gait: { type: 'biped', speed: 8, amp: .6, bob: 1 },
+  pal: { steel: ['#10131c', '#37404f', '#5a6678', '#8e9cb0'], dsteel: DSTEEL, red: '#ff2a2a', claw: ['#14161c', '#4a5262', '#8e9bb0', '#d0dae8'] },
+  parts: {
+    hip: box(14, 8, 2, 'steel', 7, 4),
+    torso: { w: 24, h: 22, ax: 12, ay: 19, s: [r(0, 0, 24, 22, 5, 'steel'), r(4, 12, 16, 8, 2, 'dsteel')], d: g => { g.line(6, 6, 18, 6, 'dsteel.0'); g.px(12, 14, 'red'); } },
+    head: { w: 22, h: 20, ax: 11, ay: 17, s: [e(1, 1, 20, 18, 'steel'), r(0, 6, 3, 8, 1, 'dsteel'), r(19, 6, 3, 8, 1, 'dsteel')], d: g => { g.disc(11, 9, 4, 'dsteel.0'); g.disc(11, 9, 3, 'red'); g.px(10, 8, '#ffffff'); } },
+    ua: limb(10, 3, 3, 'steel'), la: limb(10, 3, 3, 'steel'),
+    claw: { w: 16, h: 24, ax: 5, ay: 3, s: [r(1, 0, 8, 6, 2, 'steel'), t(4, 5, 4, 13, 2, 1, 'claw'), t(4, 13, 11, 21, 1.5, .6, 'claw'), t(8, 5, 12, 12, 1.5, .6, 'claw')] },
+    th: limb(10, 4, 3, 'steel'), sh: limb(10, 3, 3, 'steel'), ft: { w: 16, h: 7, ax: 4, ay: 2, s: [p([0, 0, 7, 0, 8, 3, 15, 5, 15, 6, 0, 6], 'claw')] }
+  },
+  bones: [B('root', null, 0, 0), B('hip', 'root', 0, -27, 'hip', 0), B('torso', 'hip', 0, -2, 'torso', 2), B('head', 'torso', 2, -18, 'head', 3),
+    ...arm('N', 'torso', 5, -14, ['ua', 'la', 'claw'], [10, 10], [.1, -.3, 0]), ...arm('F', 'torso', -5, -14, ['ua', 'la', 'claw'], [10, 10], [.15, -.3, 0]),
+    ...legs2('hip', 3, 10, 10, 'th', 'sh', 'ft')],
+  attacks: [
+    { name: '할퀴기', style: 'swing', arm: 'N', dur: .7, ev: [{ at: .5, bone: 'hN', x: 8, y: 18, fx: 'spark', n: 8 }] },
+    { name: '양손 연타', style: 'swing', arm: 'both', dur: .9, ev: [{ at: .5, bone: 'hN', x: 8, y: 18, fx: 'spark', n: 8 }, { at: .55, bone: 'hF', x: 8, y: 18, fx: 'spark', n: 6 }] }],
+  deathFx: 'spark'
+};
+
+/* 9. 에코 — 위상 암살자 (잔상, 쌍단검, 쿠나이) */
+const echo = {
+  id: 'echo', name: '에코', tag: '일반', main: 'hip', trail: true, gait: { type: 'biped', speed: 7, amp: .55, bob: 1.2 },
+  pal: { suit: ['#0a0a14', '#1e1e32', '#34344c', '#52526e'], dsuit: ['#06060c', '#14141f', '#22222f', '#3a3a50'], cloth: ['#241030', '#4a2a66', '#7a4a9a', '#a67ac4'], belt: ['#1a0f08', '#3a2414', '#5a3a20', '#7a5232'], blade: ['#1a3a50', '#38a0d0', '#80e8ff', '#e8ffff'], steel: STEEL, cyan: '#38e8ff' },
+  parts: {
+    head: { w: 30, h: 34, ax: 15, ay: 28, s: [p([4, 32, 0, 18, 6, 4, 15, 0, 24, 4, 30, 18, 26, 32], 'suit'), r(8, 12, 16, 12, 4, 'dsuit')], d: g => { g.rect(10, 15, 12, 3, 'cyan'); g.rect(14, 18, 4, 2, 'cyan.2'); } },
+    scarf: { w: 44, h: 10, ax: 42, ay: 5, s: [p([42, 1, 0, 0, 6, 5, 0, 10, 42, 8], 'cloth')] },
+    torso: { w: 26, h: 34, ax: 13, ay: 30, s: [e(1, 0, 24, 34, 'suit')], d: g => { g.line(8, 4, 10, 28, 'cyan'); g.line(18, 4, 16, 28, 'cyan'); g.line(8, 14, 18, 14, 'cyan'); } },
+    hip: { w: 26, h: 16, ax: 13, ay: 8, s: [e(0, 0, 26, 16, 'suit'), r(1, 2, 24, 5, 1, 'belt')], d: g => { g.rect(10, 3, 6, 3, '#c0c8d0'); } },
+    ua: limb(13, 4, 3, 'suit'), la: limb(12, 3, 3, 'suit'), glove: ball(3, 'suit'),
+    dagger: { w: 14, h: 46, ax: 7, ay: 6, s: [r(5, 0, 4, 10, 1, 'dsuit'), r(1, 9, 12, 3, 1, 'steel'), p([5, 12, 9, 12, 10, 30, 7, 46, 4, 30], 'blade')] },
+    th: limb(15, 6, 5, 'suit'), sh: limb(15, 5, 4, 'suit'), ft: foot(22, 10, 'dsuit', 7, 2)
+  },
+  proj: {
+    wave: { w: 18, h: 24, ax: 9, ay: 12, s: [p([2, 0, 14, 4, 17, 12, 14, 20, 2, 24, 9, 12], 'blade')] },
+    kunai: { w: 16, h: 7, ax: 8, ay: 3, s: [p([0, 3.5, 11, 0, 11, 7], 'steel'), r(11, 2, 4, 3, 1, 'dsuit')] }
+  },
+  bones: [B('root', null, 0, 0), B('hip', 'root', 0, -40, 'hip', 0), B('torso', 'hip', 0, -3, 'torso', 2), B('head', 'torso', 1, -29, 'head', 3),
+    B('scA', 'head', -8, -6, 'scarf', -1, { sw: [.16, 5, 0] }), B('scB', 'head', -8, -1, 'scarf', -1, { sw: [.2, 4.4, 1.5], rot: .15 }),
+    ...arm('N', 'torso', 5, -26, ['ua', 'la', 'glove'], [13, 12], [.1, -.4, 0]), B('wN', 'hN', 0, 2, 'dagger', 6, { rot: -.3 }),
+    ...arm('F', 'torso', -4, -26, ['ua', 'la', 'glove'], [13, 12], [.15, -.4, 0]), B('wF', 'hF', 0, 2, 'dagger', -1, { far: 1, rot: -.3 }),
+    ...legs2('hip', 4, 15, 15, 'th', 'sh', 'ft')],
+  attacks: [
+    { name: '연속 베기', style: 'swing', arm: 'both', dur: .8, ev: [{ at: .5, bone: 'wN', x: 0, y: 40, proj: 'wave', vx: 240, vy: 0, life: .55 }, { at: .5, bone: 'wN', x: 0, y: 40, fx: 'zap', n: 12, vx: [0, 90], vy: [-60, 60] }] },
+    { name: '쿠나이 투척', style: 'shoot', arm: 'N', dur: 1, ev: [.35, .5, .65].map(at => ({ at, bone: 'hN', x: 0, y: 8, aim: 1, proj: 'kunai', vx: 300, life: 1, trail: 'glitch' })) }],
+  emit: [{ bone: 'torso', x: -6, y: -10, kind: 'glitch', rate: 8, on: 'move' }],
+  deathFx: 'glitch'
+};
+
+/* 10. 변이체 — 네발 짐승 (살/뼈 스킨) */
+const mutant = {
+  id: 'mutant', name: '변이체', tag: '일반', main: 'body', gait: { type: 'quad', speed: 7, amp: .55, bob: 1.5 },
+  pal: { bone: ['#2a1c14', '#8a7650', '#c0a878', '#e8d8b0'], flesh: ['#1c1020', '#4a3048', '#7a5a78', '#a08ca0'], vein: '#7a60ff', gum: ['#2a0a14', '#5a1a2a', '#8a2a3a', '#b04a5a'] },
+  parts: {
+    body: { w: 60, h: 34, ax: 30, ay: 17, s: [e(0, 2, 60, 30, 'flesh')], d: g => { for (let x = 14; x < 46; x += 6) g.line(x, 8, x + 3, 26, 'bone'); g.line(10, 6, 50, 4, 'bone'); g.line(20, 10, 26, 18, 'vein'); g.line(38, 14, 44, 26, 'vein'); } },
+    bodyB: { w: 60, h: 34, ax: 30, ay: 17, s: [e(0, 2, 60, 30, 'gum')], d: g => { for (let x = 10; x < 50; x += 5) { g.line(x, 6, x + 3, 28, 'bone'); g.line(x + 1, 6, x + 4, 28, 'bone.3'); } g.line(6, 5, 54, 3, 'bone.3'); g.line(6, 6, 54, 4, 'bone'); } },
+    skull: { w: 32, h: 24, ax: 6, ay: 12, s: [p([0, 8, 6, 2, 22, 0, 31, 6, 31, 13, 18, 15, 6, 16, 2, 14], 'bone')], d: g => { g.disc(12, 8, 3, '#1a0a10'); g.rect(20, 13, 10, 2, 'bone.0'); for (let x = 20; x < 30; x += 2) g.px(x, 15, 'bone.3'); } },
+    jaw: { w: 26, h: 10, ax: 3, ay: 3, s: [p([0, 2, 22, 4, 25, 8, 2, 9], 'bone')], d: g => { for (let x = 8; x < 24; x += 3) g.px(x, 3, 'bone.3'); } },
+    fu: limb(14, 6, 5, 'flesh', { d: g => { g.line(7, 8, 8, 20, 'vein'); } }), fuB: limb(14, 4, 3, 'bone'),
+    fl: limb(13, 4, 3, 'bone'), fh: { w: 14, h: 8, ax: 3, ay: 1, s: [p([0, 0, 5, 0, 13, 5, 10, 7, 0, 7], 'bone')] },
+    hu: limb(14, 7, 5, 'flesh', { d: g => { g.line(8, 8, 9, 20, 'vein'); } }), huB: limb(14, 4, 3, 'bone'),
+    hl: limb(13, 4, 3, 'bone'),
+    tail1: limb(14, 4, 3, 'bone'), tail2: limb(14, 3, 1, 'bone')
+  },
+  skins: { bone: { body: 'bodyB', fNu: 'fuB', fFu: 'fuB', hNu: 'huB', hFu: 'huB' } },
+  bones: [B('root', null, 0, 0), B('body', 'root', 0, -44, 'body', 0),
+    B('tail1', 'body', -28, -2, 'tail1', -4, { rot: 1.2 }), B('tail2', 'tail1', 0, 14, 'tail2', -4, { rot: .3, sw: [.2, 4, 0] }),
+    B('fFu', 'body', 16, 10, 'fu', -3, { far: 1 }), B('fFl', 'fFu', 0, 14, 'fl', -3, { far: 1 }), B('fFh', 'fFl', 0, 13, 'fh', -3, { far: 1 }),
+    B('hFu', 'body', -20, 10, 'hu', -3, { far: 1 }), B('hFl', 'hFu', 0, 14, 'hl', -3, { far: 1 }), B('hFh', 'hFl', 0, 13, 'fh', -3, { far: 1 }),
+    B('fNu', 'body', 22, 10, 'fu', 1), B('fNl', 'fNu', 0, 14, 'fl', 1), B('fNh', 'fNl', 0, 13, 'fh', 1),
+    B('hNu', 'body', -26, 10, 'hu', 1), B('hNl', 'hNu', 0, 14, 'hl', 1), B('hNh', 'hNl', 0, 13, 'fh', 1),
+    B('head', 'body', 28, -8, 'skull', 3, { rot: .25 }), B('jaw', 'head', 4, 11, 'jaw', 2.5)],
+  attacks: [
+    { name: '물어뜯기', dur: .9, k: { jaw: [[0, 0], [.35, .9], [.5, -.05], [.7, .1], [1, 0]], head: [[0, 0], [.35, -.35], [.5, .5], [1, 0]], _x: [[0, 0], [.35, -6], [.5, 16], [1, 0]] }, ev: [{ at: .5, bone: 'head', x: 26, y: 8, fx: 'zapP', n: 10, vx: [0, 80], vy: [-50, 50] }, { at: .5, bone: 'head', x: 26, y: 12, fx: 'dust', n: 6 }] },
+    { name: '앞발 할퀴기', dur: .9, k: { fNu: [[0, 0], [.35, 1.6], [.5, -1.0], [.75, -.6], [1, 0]], fNl: [[0, 0], [.35, .8], [.5, -.5], [1, 0]], _r: [[0, 0], [.35, -.2], [.5, .15], [1, 0]], _x: [[0, 0], [.35, -4], [.5, 8], [1, 0]] }, ev: [{ at: .5, bone: 'fNh', x: 8, y: 6, fx: 'zapP', n: 8, vx: [0, 80], vy: [-30, 30] }] }],
+  emit: [{ bone: 'body', x: 0, y: 0, kind: 'zapP', rate: 3 }],
+  deathFx: 'bone'
+};
+
+G.ENEMIES = [guardian, centaur, cryos, drone, gunner, raptor, ignis, scout, echo, mutant];
+})(window);
+
+</script>
+<script>
+/* ===== VOLTIS RIG ADAPTER : 새 본 리그(engine.js/enemies.js)를 게임의 적 렌더러(R.DR)에 연결 =====
+   - 게임이 주는 (t, P, w) 포즈 → Actor 상태(걷기/공격 진행도/피격 플래시)로 변환
+   - 공격 진행도는 게임의 예비동작(P.wind)·타격(P.s)에 직접 동기화 (피해 판정은 게임 로직 그대로)
+   - 리그가 쏘는 투사체(proj)는 끄고 파티클만 사용 (실제 투사체는 게임이 생성)
+   - window.__NEWRIG=false 로 두면 기존 렌더러 사용 */
+(()=>{
+'use strict';
+const R=window.__RIG;if(!R||!R.DR||!window.Rig||!window.ENEMIES)return;
+const DEF={};for(const d of window.ENEMIES)DEF[d.id]=d;
+// 게임 kind → [리그 id, 스케일, 비행 중심 y(리그 좌표, 비행형만)]
+const MAP={bot:['scout',.62],gunner:['gunner',.56],beast:['mutant',.62],drone:['drone',.62,-47],raptor:['raptor',.42,-82],
+ boss:['guardian',.58],forge:['ignis',.52],phantom:['echo',.48],frost:['cryos',.66],centaur:['centaur',.52]};
+// 게임 공격 이름 → 리그 공격 인덱스
+const ATK={
+ bot:n=>/flurry|burst|rush/.test(n)?1:0,
+ beast:n=>/claw|Claw|pounce|leap/.test(n)?1:0,
+ boss:n=>/claw|Claw|butt|summon|wall|charge/.test(n)?1:0,
+ forge:n=>n==='fire'?1:0,
+ phantom:n=>n==='kunai'?1:0,
+ frost:n=>/stomp|ring|slam/.test(n)?1:0,
+ centaur:n=>/volley|fan|rain|shot/.test(n)?1:0,
+ raptor:(n,P)=>P.dive||/dive|land/.test(n)?0:1};
+const AC=new WeakMap(),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function actor(t,k){let a=AC.get(t);if(a&&a.k===k)return a;
+ a=new Rig.Actor(DEF[MAP[k][0]]);a.k=k;a.tt=-1;a.hw=false;
+ const ea=a.emitAt;a.emitAt=function(e,n){if(e.proj)return;return ea.call(this,e,n)};
+ AC.set(t,a);return a}
+const old={};
+for(const k in MAP){
+ old[k]=R.DR[k];
+ R.DR[k]=function(t,P,w){
+  if(window.__NEWRIG===false||!old[k])return old[k]&&old[k](t,P,w);
+  const m=MAP[k],s=m[1],a=actor(t,k),T=typeof TT==='number'?TT:0;
+  if(a.tt!==T){
+   const dt=a.tt<0?.016:clamp((T-a.tt)/60,0,.1);a.tt=T;
+   const limp=P.limp>.9;
+   a.play(P.run>.15&&!limp?'walk':'idle');
+   if(P.low&&a.def.skins&&a.def.skins.bone)a.setSkin('bone');else a.setSkin(null);
+   if(a.over==='death')a.revive();
+   // 공격 진행도: 예비동작 → 0..0.46, 타격 → (예비동작 있었으면 .5 아니면 .3)..1
+   let u=-1;
+   if(!limp){
+    if(P.s>=0){const u0=a.hw?.5:.3;u=u0+(1-u0)*clamp(P.s,0,1)}
+    else if(P.wind>0){u=.46*clamp(P.wind,0,1);a.hw=true}
+    if(P.s<0&&P.wind<=0)a.hw=false}
+   if(u>=0){
+    if(a.over!=='attack'){const f=ATK[k];a.attack(f?f(P.sn||P.wk||'',P):0);a.ou=0}
+    a.ot=u*a.atks[a.ai].dur-dt;
+   }else if(a.over==='attack')a.over=null;
+   a.update(dt);
+   a.flash=w?1:0;
+  }
+  cx.save();cx.translate(P.X,P.Y);
+  if(m[2]!==undefined)cx.translate(0,(R.BX[k]?R.BX[k][2]:-20)-m[2]*s);
+  cx.rotate((P.tl||0)*.7);cx.scale(s,s);
+  a.draw(cx,{});
+  cx.restore()}}
+window.__RIGMAP=MAP;
+})();
+
+</script>
 </body></html>
