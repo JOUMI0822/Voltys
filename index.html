@@ -1940,13 +1940,13 @@ function drawPV(){if(!sel||P.classList.contains('hidden')||(typeof G!=='undefine
 })();
 </script>
 
-<!-- 3. 켄타우로스 보스 -->
+<!-- 3. 볼타우로스 보스 -->
 <script>
-// ===== VOLTIS ADDON 3 : 켄타우로스 보스 (제어 갑옷 실험체 · 에너지 창 / 에너지 활) =====
-// 1번(bestiary_bosses), 2번(boss_fx_preview) 뒤에 삽입. 테스트: 이 스크립트 앞에 window.CENTAUR_TEST=true 를 두면 5웨이브 보스가 켄타우로스로 바뀜
+// ===== VOLTIS ADDON 3 : 볼타우로스 보스 (제어 갑옷 실험체 · 에너지 창 / 에너지 활) =====
+// 1번(bestiary_bosses), 2번(boss_fx_preview) 뒤에 삽입. 테스트: 이 스크립트 앞에 window.CENTAUR_TEST=true 를 두면 5웨이브 보스가 볼타우로스로 바뀜
 (()=>{
 'use strict';
-const NAME='제어 갑옷 실험체 · 켄타우로스',CY='#5ad7ff',$d=id=>document.getElementById(id);
+const NAME='제어 갑옷 실험체 · 볼타우로스',CY='#5ad7ff',$d=id=>document.getElementById(id);
 KIND.centaur={n:NAME,wk:'spear',pk:'accelerate',hp:1100};EN_TUNE.centaur={hp:1100,cd:54,wind:28};
 const Q=(f,fn)=>(G.q=G.q||[]).push({f:G.f+f,fn});
 const arrows=n=>{for(let i=1;i<=n;i++){const q=G.pr[G.pr.length-i];if(q)q.col=CY}};
@@ -1957,7 +1957,7 @@ const _sw=spawnWave;spawnWave=function(){_sw();if(!G||!G.foes)return;const c=G.f
 const _cu=cineUpd;cineUpd=function(){const c=G.cine;_cu();if(c&&c.type==='boss'&&c.b&&c.b.kind==='centaur'&&c.t===60){ring(c.b.x,GY-14,220,CY);ring(c.b.x,GY-14,120,'#fff');shards(c.b.x,GY-24,[CY,'#fff','#3b4552'],34,4);shake=18}};
 const _rn=render;render=function(){const c=G&&G.cine,nb=c&&c.type==='boss'&&c.b&&c.b.kind==='centaur',o=KIND.boss.n;if(nb)KIND.boss.n=NAME;
  try{_rn()}finally{KIND.boss.n=o}
- if(nb&&c.t>=66)txt('CENTAUR PROTOTYPE',VW/2,VH/2+12,CY,'center',9);
+ if(nb&&c.t>=66)txt('VOLTAURUS PROTOTYPE',VW/2,VH/2+12,CY,'center',9);
  if(!G)pvDraw()};
 // ---------- AI / 공격 ----------
 const ATK=(t,en,a)=>{const d=en.x>=t.x?1:-1,ang=Math.atan2(en.y-t.y-8,en.x-t.x);
@@ -1994,7 +1994,7 @@ const _mb=mobBody;mobBody=function(t){if(t._hide)return;_mb(t)};
 let sel=null;const P=$d('dexPanel'),pc=P&&P.querySelector('canvas'),fake={kind:'centaur',hf:0,mobState:'chase',mobScale:1,chh:26,chw:34,stun:0,_mv:0,ph:0,chars:[{hp:9,max:9,cd:{}}],a:0,id:1};
 if(P){const grid=$d('dxGrid');grid.addEventListener('click',e=>{if(!e.target.closest('#dxCentaur'))sel=null},true);
  $d('dexBtn').addEventListener('click',()=>{const o=ld(),b=document.createElement('button');b.id='dxCentaur';b.textContent=o.seen?NAME+' ('+o.kill+'격파)':'🔒 ???';
-  b.onclick=e=>{e.stopPropagation();sel={seen:!!o.seen};$d('dxInfo').innerHTML=o.seen?'<b style="color:#ffd54f">'+NAME+'</b> · 보스 (무한 웨이브 5단위 랜덤)<br>통제·제어 장치 갑옷에 갇힌 켄타우로스 실험체. 에너지 창 돌진, 에너지 활 연사와 화살비, 앞발 짓밟기를 쓴다. 체력 50% 이하에서 제어 장치가 과부하되어 잠시 멈춘다.<br>💡 거리를 두면 활을, 붙으면 창을 쓴다. 과부하로 멈춘 순간이 최대 기회. 화살비는 바닥의 푸른 원을 피할 것.':'아직 만나지 못한 적입니다.'};grid.appendChild(b)})}
+  b.onclick=e=>{e.stopPropagation();sel={seen:!!o.seen};$d('dxInfo').innerHTML=o.seen?'<b style="color:#ffd54f">'+NAME+'</b> · 보스 (무한 웨이브 5단위 랜덤)<br>통제·제어 장치 갑옷에 갇힌 볼타우로스 실험체. 에너지 창 돌진, 에너지 활 연사와 화살비, 앞발 짓밟기를 쓴다. 체력 50% 이하에서 제어 장치가 과부하되어 잠시 멈춘다.<br>💡 거리를 두면 활을, 붙으면 창을 쓴다. 과부하로 멈춘 순간이 최대 기회. 화살비는 바닥의 푸른 원을 피할 것.':'아직 만나지 못한 적입니다.'};grid.appendChild(b)})}
 function pvDraw(){if(!sel||!pc||P.classList.contains('hidden')||G)return;const S=110,x0=137,y0=50,bak=cx.getImageData(x0,y0,S,S);cx.save();cx.fillStyle='#101522';cx.fillRect(x0,y0,S,S);
  if(!sel.seen){cx.fillStyle='#53617e';cx.font='bold 40px monospace';cx.textAlign='center';cx.fillText('?',192,y0+S/2+14);cx.restore()}
  else{cx.fillStyle='#2a3150';cx.fillRect(x0,157,S,2);cx.translate(188,152);cx.scale(1.3,1.3);mobBody(fake);cx.restore()}
@@ -2623,9 +2623,9 @@ const guardian = {
   deathFx: 'spark'
 };
 
-/* 2. 켄타우로스 (보스) — 창 / 활, 불꽃 꼬리 */
+/* 2. 볼타우로스 (보스) — 창 / 활, 불꽃 꼬리 */
 const centaur = {
-  id: 'centaur', name: '켄타우로스', tag: '보스', main: 'body', gait: { type: 'quad', speed: 6, amp: .5, bob: 1.5 },
+  id: 'centaur', name: '볼타우로스', tag: '보스', main: 'body', gait: { type: 'quad', speed: 6, amp: .5, bob: 1.5 },
   pal: { steel: ['#0f1420', '#2a3242', '#465268', '#74839c'], dsteel: ['#080b12', '#181e2a', '#262e3e', '#3e4a60'], cyan: '#38e8ff', flame: ['#1a6a9a', '#38b8e8', '#8cf0ff', '#e8ffff'] },
   parts: {
     body: { w: 70, h: 34, ax: 35, ay: 17, s: [r(0, 2, 70, 30, 12, 'steel'), r(8, 6, 54, 8, 3, 'steel')], d: g => { g.disc(50, 18, 5, 'dsteel.0'); g.disc(50, 18, 3, 'cyan'); g.px(50, 18, '#ffffff'); g.line(10, 24, 36, 24, 'cyan'); g.line(14, 12, 30, 12, 'dsteel.0'); } },
@@ -2925,7 +2925,7 @@ window.__RIGMAP=MAP;
 
 </script>
 <script>
-// ===== VOLTIS ADDON : 켄타우로스 스프라이트 모션 + 새 공격 (베기 · 콤보 · 내려찍기 · 지진) =====
+// ===== VOLTIS ADDON : 볼타우로스 스프라이트 모션 + 새 공격 (베기 · 콤보 · 내려찍기 · 지진) =====
 // 파일 맨 끝 </body> 바로 앞에 삽입. 기존 코드는 수정하지 않음.
 (()=>{
 'use strict';
@@ -2992,10 +2992,22 @@ R.DR.centaur=function(t,P,w){
  cx.save();cx.translate(P.X||0,P.Y||0);cx.rotate(P.limp?0:(P.tl||0)*.3);const q=(typeof G!=='undefined'&&G)?1/ms:.5/ms;cx.scale(q,q);cx.imageSmoothingEnabled=false;
  cx.drawImage(w?white(f):f.i,f.x,f.y);cx.restore()};
 R.BX.centaur=[70,62,-32];R.HY.centaur=-70;
+// ---------- 이름: 볼타우로스 ----------
+const ren=s=>typeof s==='string'?s.replace(/켄타우로스/g,'볼타우로스').replace('CENTAUR PROTOTYPE','VOLTAURUS PROTOTYPE'):s;
+KIND.centaur.n=ren(KIND.centaur.n);
+const _txt=txt;txt=function(s,...a){return _txt(ren(s),...a)};
+const dg=document.getElementById('dxGrid'),db=document.getElementById('dexBtn');
+if(db)db.addEventListener('click',()=>setTimeout(()=>{const b=document.getElementById('dxCentaur');if(b)b.textContent=ren(b.textContent)},0));
+// ---------- 등장 확률 : 첫 보스 웨이브는 반드시, 이후에는 70% (숫자를 바꾸면 조절됨) ----------
+const VRATE=.7;let seenBoss={};
+const _pick=window.pickEndlessBoss;
+if(_pick){window.pickEndlessBoss=function(w){if(!(w in seenBoss))seenBoss[w]=(Object.keys(seenBoss).length===0||Math.random()<VRATE)?'centaur':null;
+  if(seenBoss[w])return'centaur';let k=_pick(w);for(let i=0;i<20&&k==='centaur';i++)k=['boss','forge','phantom','frost'][Math.random()*4|0];return k};
+ const _st0=start;start=function(d){seenBoss={};_st0(d)}}
 // ---------- 도감 설명 갱신 ----------
 const P=document.getElementById('dexPanel');
 if(P)document.getElementById('dxGrid').addEventListener('click',e=>{const b=e.target.closest('#dxCentaur');if(!b||b.textContent.startsWith('🔒'))return;
- setTimeout(()=>{document.getElementById('dxInfo').innerHTML='<b style="color:#ffd54f">제어 갑옷 실험체 · 켄타우로스</b> · 보스 (무한 웨이브 5단위 랜덤)<br>푸른 불꽃 창을 휘두르는 켄타우로스 실험체. 베기, 3연속 콤보, 내려찍기, 높이 뛰어올라 땅을 가르는 지진 공격을 쓴다.<br>💡 지진은 착지 순간 점프해서 피할 것. 콤보의 마지막 찌르기는 사거리가 길다.'},0)});
+ setTimeout(()=>{document.getElementById('dxInfo').innerHTML='<b style="color:#ffd54f">제어 갑옷 실험체 · 볼타우로스</b> · 보스 (무한 웨이브 5단위 랜덤)<br>푸른 불꽃 창을 휘두르는 볼타우로스 실험체. 베기, 3연속 콤보, 내려찍기, 높이 뛰어올라 땅을 가르는 지진 공격을 쓴다.<br>💡 지진은 착지 순간 점프해서 피할 것. 콤보의 마지막 찌르기는 사거리가 길다.'},0)});
 })();
 
 </script>
