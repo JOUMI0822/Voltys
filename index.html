@@ -2934,6 +2934,9 @@ const SRC={"idle":[["iVBORw0KGgoAAAANSUhEUgAAAI0AAACPCAMAAADwSKicAAAB4FBMVEUcHyc
 const F={};for(const k in SRC)F[k]=SRC[k].map(([b,x,y])=>{const i=new Image();i.src='data:image/png;base64,'+b;return{i,x,y,w:null}});
 const white=f=>{if(!f.w){const c=document.createElement('canvas');c.width=f.i.width;c.height=f.i.height;const g=c.getContext('2d');g.drawImage(f.i,0,0);g.globalCompositeOperation='source-in';g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);f.w=c}return f.w};
 // 프레임별 길이(ms) → 게임 틱(60fps)
+const BS=.7;                      // 볼타우로스 크기 배율(1 = 원래 크기)
+const PW=30;                       // 패링 유지 시간(틱, 원본 20). 완벽 패링(처음 8틱)은 그대로
+const _pw0=parry;parry=function(){_pw0.apply(this,arguments);const p=G&&G.teams&&G.teams[0];if(p&&p.parry&&p.parry.manual&&p.parry.start===G.f)p.parry.until=Math.max(p.parry.until,G.f+PW)};
 const dur=(n,fn,m=2)=>Array.from({length:n},(_,i)=>Math.max(m,Math.round(fn(i/(n-1))/16.7)));
 const D={slash:dur(F.slash.length,()=>55),
  slam:dur(F.slam.length,t=>(t<.34?135:t<.50?160:t<.65?40:t<.78?220:t<.86?110:85)*30/F.slam.length,1),
@@ -2989,7 +2992,7 @@ R.DR.centaur=function(t,P,w){
   if(!P.limp&&t.gr===false)n='jump';else if(!P.limp&&P.run>.15)n=mv>2.2?'run':(v*dirOf(t)<-.2?'walkback':'walk');
   i=n==='jump'?Math.floor(F.jump.length*.45):Math.floor(T/(n==='run'?3:n==='idle'?7:4))%F[n].length;if(P.limp||t.stun>0)i=0}
  const f=F[n][i];if(!f||!f.i.complete||!f.i.width)return;
- cx.save();cx.translate(P.X||0,P.Y||0);cx.rotate(P.limp?0:(P.tl||0)*.3);const q=(typeof G!=='undefined'&&G)?1/ms:.5/ms;cx.scale(q,q);cx.imageSmoothingEnabled=false;
+ cx.save();cx.translate(P.X||0,P.Y||0);cx.rotate(P.limp?0:(P.tl||0)*.3);const q=BS*((typeof G!=='undefined'&&G)?1/ms:.5/ms);cx.scale(q,q);cx.imageSmoothingEnabled=false;
  cx.drawImage(w?white(f):f.i,f.x,f.y);cx.restore()};
 R.BX.centaur=[70,62,-32];R.HY.centaur=-70;
 // ---------- 이름: 볼타우로스 ----------
@@ -3006,11 +3009,12 @@ if(_pick){window.pickEndlessBoss=function(w){if(!(w in seenBoss))seenBoss[w]=(Ob
  const _st0=start;start=function(d){seenBoss={};_st0(d)}}
 // ---------- 능력치 상향 : 체력 1100 → 2000, 공격력 약 1.4배 ----------
 KIND.centaur.hp=2000;EN_TUNE.centaur.hp=2000;
+const _mkBS=mkEnemy;mkEnemy=function(w,m){const t=_mkBS(w,m);if(t&&t.kind==='centaur'&&!t._bs){t._bs=1;t.hr*=BS;t.chw*=BS;t.chh*=BS}return t};
 // ---------- 사망 모션 ----------
 const DD=F.death.map((_,i)=>i<14?5:i<32?4:5);
 const _rag=window.__drawRigRagdoll;window.__drawRigRagdoll=function(d){const o=d.o;if(!o||o.kind!=='centaur')return _rag(d);
  let s=0,i=0;while(i<DD.length-1&&(s+=DD[i])<=d.t)i++;const f=F.death[i];if(!f.i.complete||!f.i.width)return;
- const ms=o.mobScale||1;cx.save();cx.translate(0,((o.chh||14)*Z-7)/ms);cx.scale(1/ms,1/ms);cx.imageSmoothingEnabled=false;
+ const ms=o.mobScale||1;cx.save();cx.translate(0,((o.chh||14)*Z-7)/ms);cx.scale(BS/ms,BS/ms);cx.imageSmoothingEnabled=false;
  if(d.t>d.life-45)cx.globalAlpha*=Math.max(0,(d.life-d.t)/45);
  cx.drawImage(o.hf>0&&d.t<6?white(f):f.i,f.x,f.y);cx.restore()};
 const _dpost=post;post=function(){_dpost();if(!G||!G.dth)return;
@@ -3048,7 +3052,7 @@ let CN1=1;while(ringB(CN1)<CMAX)CN1++;
 const CLIFE=CN1+CFD;
 const ringR=n=>{if(n<0)return 50;const b=ringB(n);return b<=CMAX?b:CMAX+CEXT*(1-Math.exp(-(n-CN1)/CTAU))};
 const ringA=n=>{const m=n-CN1;if(m<=0)return 1;const u=Math.max(0,1-m/CFD);return u*u*(3-2*u)};   // 가속: 보스 근처는 촘촘, 멀어질수록 간격이 벌어짐
-function shootWave(t,d,gy){const L=G._vw=G._vw||[];for(let i=0;i<CN;i++)L.push({own:t,x:t.x+d*20,y:gy-70,gy,n:-i*CGAP,done:0})}
+function shootWave(t,d,gy){const L=G._vw=G._vw||[];for(let i=0;i<CN;i++)L.push({own:t,x:t.x+d*20,y:gy-70*BS,gy,n:-i*CGAP,done:0})}
 window.__vShoot=(...a)=>shootWave(...a);
 function waveStep(){if(!G||!G._vw)return;
  for(const w of G._vw){
